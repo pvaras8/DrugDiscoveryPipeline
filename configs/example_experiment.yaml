@@ -1,0 +1,29 @@
+# Example values for the 8PPR workflow. Verify every path before execution.
+run_id: 8ppr_v1_example
+input_csv: ../input_csvs/researcher_molecules.csv
+receptor_pdbqt: ../receptors/8PPR_receptor_prepared.pdbqt
+receptor_pdb: null
+molecular_filters_config: null
+vina_config: null
+
+pocket:
+  center: [234.03756720126717, 234.43698088473084, 323.2507926640927]
+  size: [20, 20, 20]
+
+evaluation:
+  run_boltz: true
+  boltz_environment: boltz2
+  boltz_msa_mode: auto
+  # Omitted values use the published drug-repurposing scientific defaults:
+  # boltz_max_molecules: null
+  # boltz_vina_quantile: null
+  allow_non_protonated_receptor: false
+
+commercial_search:
+  enabled: true
+  providers: [enamine]
+  mode: topk
+  top_k: 20
+  threshold: 0.5
+  chunk_size: 100000
+  cpus: 60

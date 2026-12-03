@@ -1,0 +1,28 @@
+execution:
+  mechanism: conda_run
+  conda_executable: conda
+
+tools:
+  molecular_filters:
+    repository: /LUSTRE/users/pvaras/MolecularFilters
+    environment: molecular_filters
+    entrypoint: run_filters.py
+    environment_variables: {}
+  drug_repurposing:
+    repository: /LUSTRE/users/pvaras/drug-repurposing
+    environment: repurposing_full
+    entrypoint: run_docking.py
+    environment_variables: {}
+  commercial_search:
+    repository: /LUSTRE/users/pvaras/CommercialAnalogSearch
+    environment: commercial_search
+    entrypoint: commercial-search
+    environment_variables: {}
+
+paths:
+  commercial_index_root: /LUSTRE/users/pvaras/CommercialAnalogSearch/indices/production
+  commercial_local_cache: /tmp/${USER}/commercial-search-cache
+  boltz_msa_cache: /LUSTRE/users/pvaras/boltz_msa_cache
+
+resources:
+  commercial_cpus: 60

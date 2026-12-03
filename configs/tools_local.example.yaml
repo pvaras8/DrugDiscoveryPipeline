@@ -1,0 +1,30 @@
+execution:
+  mechanism: direct
+  conda_executable: conda
+
+# Replace these example paths with paths valid on the local machine. Direct
+# executables may be virtual-environment Python binaries or installed CLIs.
+tools:
+  molecular_filters:
+    repository: ../../MolecularFilters
+    executable: ../../MolecularFilters/.venv/bin/python
+    entrypoint: run_filters.py
+    environment_variables: {}
+  drug_repurposing:
+    repository: ../../drug-repurposing
+    executable: ../../drug-repurposing/.venv/bin/python
+    entrypoint: run_docking.py
+    environment_variables: {}
+  commercial_search:
+    repository: ../../CommercialAnalogSearch
+    executable: ../../CommercialAnalogSearch/.venv/bin/commercial-search
+    entrypoint: commercial-search
+    environment_variables: {}
+
+paths:
+  commercial_index_root: ../../CommercialAnalogSearch/indices/production
+  commercial_local_cache: /tmp/commercial-search-cache
+  boltz_msa_cache: /tmp/boltz-msa-cache
+
+resources:
+  commercial_cpus: 4
