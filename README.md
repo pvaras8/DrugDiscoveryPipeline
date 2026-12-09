@@ -173,13 +173,22 @@ adds empty `approved` and `comments` fields. Its terminal state is
 Checkpoint selection defaults to `best_per_window`: ordered epochs are split
 into nonoverlapping integer windows and the maximum reward in each window is
 chosen, with earlier epochs winning ties. `best_only` and `explicit_epochs`
-are also supported. Identical checkpoint aliases are deduplicated by SHA-256.
+are also supported. Normal mode deduplicates repeated paths and epoch aliases
+from metadata; strict integrity mode additionally detects content-identical
+aliases by SHA-256.
 
 Reward-weighted generation uses `reward ** reward_exponent` (default 2.0).
 Quotas use deterministic largest-remainder rounding; any zero allocation is
 rebalanced from the largest allocation when the budget permits, and allocations
 sum exactly to the requested budget. Weighted allocation rejects zero, negative, missing, or nonfinite
 rewards; `uniform` is the explicit alternative.
+
+Checkpoint provenance uses path, epoch, reward, file size, and nanosecond
+modification time by default, so normal execution does not read large model
+files solely for hashing. Set `generation.strict_checkpoint_integrity: true`
+to compute full SHA-256 checkpoint hashes. Strict mode is intentionally slower
+and disabled by default; hashes for small configurations, CSVs, manifests, and
+generated outputs remain part of normal resume verification.
 
 Standalone multi-checkpoint generation:
 

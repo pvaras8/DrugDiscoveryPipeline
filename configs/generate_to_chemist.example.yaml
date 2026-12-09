@@ -11,6 +11,7 @@ generation:
   pocket_emb_path: /path/to/5AAN_pocket_embedding.npy
   total_molecules: 10000
   seed: 42
+  strict_checkpoint_integrity: false
   checkpoint_selection: {strategy: best_per_window, num_checkpoints: 5}
   allocation: {strategy: reward_weighted, reward_exponent: 2.0}
 evaluation: {run_boltz: true, boltz_environment: boltz2, boltz_msa_mode: auto}

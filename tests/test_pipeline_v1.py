@@ -77,6 +77,7 @@ import argparse, csv, json
 from pathlib import Path
 p=argparse.ArgumentParser()
 for name in ("reward-metadata","checkpoint-dir","selection-strategy","num-checkpoints","allocation-strategy","reward-exponent","total-molecules","config","output-dir","pocket-str-path","pocket-emb-path","seed","device","explicit-epochs","base-checkpoint","seed-smiles-csv","seed-smiles-column","batch-size","dtype","max-attempt-multiplier"): p.add_argument("--"+name)
+p.add_argument("--strict-checkpoint-integrity",action="store_true")
 a=p.parse_args(); out=Path(a.output_dir); out.mkdir(parents=True)
 def write(name, fields, rows):
     with open(out/name,"w",newline="") as h:
@@ -351,7 +352,8 @@ def test_generate_mode_skips_training_and_preserves_provenance(project: dict[str
     data.update({"start_from": "generate", "input_csv": None, "generation": {
         "reward_metadata": str(rewards), "checkpoint_dir": str(project["root"]),
         "inference_config": str(inference), "pocket_str_path": str(pocket_str),
-        "pocket_emb_path": str(pocket_emb), "total_molecules": 2,
+        "pocket_emb_path": str(pocket_emb), "base_checkpoint": str(checkpoint),
+        "total_molecules": 2,
         "checkpoint_selection": {"strategy": "best_only", "num_checkpoints": 1},
         "allocation": {"strategy": "uniform"},
     }})
@@ -363,6 +365,11 @@ def test_generate_mode_skips_training_and_preserves_provenance(project: dict[str
     candidates = list(csv.DictReader((root / "final" / "candidates_for_chemist.csv").open()))
     assert candidates[0]["molecule_id"] == "PG-1"
     assert len(json.loads(candidates[0]["checkpoint_provenance"])) == 2
+    manifest = json.loads((root / "manifest.json").read_text())
+    base_identity = manifest["identity"]["inputs"]["generation_artifacts"]["base_checkpoint"]
+    assert base_identity["integrity_mode"] == "metadata"
+    assert base_identity["file_size"] == len(b"checkpoint")
+    assert "sha256" not in base_identity
     resumed = invoke(project, "--resume")
     assert resumed.returncode == 0, resumed.stderr
     assert "safely reused from manifest" in resumed.stdout

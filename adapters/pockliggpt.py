@@ -48,6 +48,8 @@ def generation_command(
         args.extend(["--checkpoint-dir", str(checkpoint_dir.resolve())])
     if selection.get("explicit_epochs"):
         args.extend(["--explicit-epochs", ",".join(str(value) for value in selection["explicit_epochs"])])
+    if cfg.get("strict_checkpoint_integrity", False):
+        args.append("--strict-checkpoint-integrity")
     for option, key in (("--base-checkpoint", "base_checkpoint"), ("--seed-smiles-csv", "seed_smiles_csv"), ("--seed-smiles-column", "seed_smiles_column"), ("--batch-size", "batch_size"), ("--dtype", "dtype"), ("--max-attempt-multiplier", "max_attempt_multiplier")):
         if cfg.get(key) is not None:
             value = Path(cfg[key]).resolve() if key in {"base_checkpoint", "seed_smiles_csv"} else cfg[key]

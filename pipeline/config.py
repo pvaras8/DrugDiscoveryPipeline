@@ -129,6 +129,7 @@ def load_experiment_config(path: Path) -> dict[str, Any]:
         generation.setdefault("total_molecules", 10000)
         generation.setdefault("seed", 42)
         generation.setdefault("device", "auto")
+        generation.setdefault("strict_checkpoint_integrity", False)
         generation.setdefault("stop_after", "chemist_review")
         selection = generation.setdefault("checkpoint_selection", {})
         selection.setdefault("strategy", "best_per_window")
@@ -141,6 +142,8 @@ def load_experiment_config(path: Path) -> dict[str, Any]:
             raise ConfigError("generation.stop_after must be training, generation, or chemist_review")
         if start_from == "generate" and generation["stop_after"] == "training":
             raise ConfigError("generate mode cannot stop after training because it does not train")
+        if not isinstance(generation["strict_checkpoint_integrity"], bool):
+            raise ConfigError("generation.strict_checkpoint_integrity must be true or false")
     if start_from == "commercial":
         for key in ("approval_csv", "source_experiment"):
             commercial[key] = _absolute(commercial.get(key), base)

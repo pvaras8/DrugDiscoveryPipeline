@@ -286,13 +286,26 @@ def build_identity(
 ) -> dict[str, Any]:
     generation = experiment.get("generation", {})
     generation_artifacts = {}
+    strict_checkpoint_integrity = bool(generation.get("strict_checkpoint_integrity", False))
     for key in (
         "rl_config", "reward_metadata", "inference_config", "pocket_str_path",
-        "pocket_emb_path", "base_checkpoint", "seed_smiles_csv",
+        "pocket_emb_path", "seed_smiles_csv",
     ):
         value = generation.get(key)
         if value and Path(value).is_file():
             generation_artifacts[key] = {"path": value, "sha256": sha256_file(Path(value))}
+    base_checkpoint = generation.get("base_checkpoint")
+    if base_checkpoint and Path(base_checkpoint).is_file():
+        checkpoint_path = Path(base_checkpoint)
+        checkpoint_stat = checkpoint_path.stat()
+        generation_artifacts["base_checkpoint"] = {
+            "path": str(checkpoint_path),
+            "file_size": checkpoint_stat.st_size,
+            "modification_time_ns": checkpoint_stat.st_mtime_ns,
+            "integrity_mode": "sha256" if strict_checkpoint_integrity else "metadata",
+        }
+        if strict_checkpoint_integrity:
+            generation_artifacts["base_checkpoint"]["sha256"] = sha256_file(checkpoint_path)
     generation_identity_file = experiment.get("generation_identity_file")
     if generation_identity_file and Path(generation_identity_file).is_file():
         generation_artifacts["generation_identity"] = {
