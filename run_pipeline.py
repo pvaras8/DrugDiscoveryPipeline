@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 import yaml
 
-from adapters import commercial_search, drug_repurposing, molecular_filters
+from adapters import commercial_search, drug_repurposing, molecular_filters, pockliggpt
 from pipeline import __version__
 from pipeline.config import (
     ConfigError,
@@ -45,6 +45,8 @@ from pipeline.reporting import (
     validate_commercial_relationship,
     write_empty_candidates,
     write_empty_lineage,
+    write_candidates_for_chemist,
+    resolve_approved_molecules,
     validate_selected_candidates,
 )
 
@@ -109,13 +111,61 @@ def _commercial_cpus(tools: dict[str, Any], experiment: dict[str, Any]) -> int:
 def preflight(
     experiment: dict[str, Any], tools: dict[str, Any], check_environments: bool,
 ) -> dict[str, Any]:
-    input_identity = _csv_identity(Path(experiment["input_csv"]))
+    start_from = experiment["start_from"]
+    if start_from in {"legacy", "evaluate"}:
+        input_identity = _csv_identity(Path(experiment["input_csv"]))
+    elif start_from == "commercial":
+        approval_path = Path(experiment["commercial_search"]["approval_csv"])
+        if not approval_path.is_file():
+            raise PreflightError(f"Approval CSV not found: {approval_path}")
+        source_root = Path(experiment["commercial_search"]["source_experiment"])
+        for required_source in (
+            source_root / "experiment.yaml",
+            source_root / "final" / "candidates_for_chemist.csv",
+        ):
+            if not required_source.is_file():
+                raise PreflightError(f"Required source experiment artifact not found: {required_source}")
+        with approval_path.open(newline="", encoding="utf-8-sig") as handle:
+            approval_reader = csv.DictReader(handle)
+            approval_rows = list(approval_reader)
+        input_identity = {
+            "path": str(approval_path), "sha256": sha256_file(approval_path),
+            "rows": len(approval_rows), "headers": approval_reader.fieldnames or [],
+        }
+    else:
+        metadata = experiment["generation"].get("reward_metadata")
+        input_identity = (
+            {"path": metadata, "sha256": sha256_file(Path(metadata))}
+            if metadata else {"source": "training output"}
+        )
     for key in ("receptor_pdbqt", "receptor_pdb", "molecular_filters_config", "vina_config"):
         value = experiment.get(key)
         if value and not Path(value).is_file():
             raise PreflightError(f"Required file not found ({key}): {value}")
+    if start_from in {"train", "generate"}:
+        required_tool_names = {"pockliggpt_generate"}
+        if start_from == "train":
+            required_tool_names.add("pockliggpt_train")
+        missing_tools = required_tool_names - set(tools["tools"])
+        if missing_tools:
+            raise PreflightError(f"Missing PockLigGPT tool configuration: {sorted(missing_tools)}")
+        for key in ("inference_config", "pocket_str_path", "pocket_emb_path"):
+            if not Path(experiment["generation"][key]).is_file():
+                raise PreflightError(f"Required generation asset not found ({key})")
+        if start_from == "generate" and not Path(experiment["generation"]["reward_metadata"]).is_file():
+            raise PreflightError("Generation reward metadata not found")
+        if start_from == "train" and not Path(experiment["generation"]["rl_config"]).is_file():
+            raise PreflightError("PPO training configuration not found")
+    needed_tools = {"molecular_filters", "drug_repurposing"}
+    if (start_from == "legacy" and experiment["commercial_search"]["enabled"]) or start_from == "commercial":
+        needed_tools.add("commercial_search")
+    if start_from in {"train", "generate"}:
+        needed_tools.add("pockliggpt_generate")
+    if start_from == "train":
+        needed_tools.add("pockliggpt_train")
     tool_status: dict[str, Any] = {}
-    for name, tool in tools["tools"].items():
+    for name in sorted(needed_tools):
+        tool = tools["tools"][name]
         repository = Path(tool["repository"])
         if not repository.is_dir():
             raise PreflightError(f"Tool repository not found ({name}): {repository}")
@@ -152,8 +202,12 @@ def preflight(
                     "Required affinity model/configuration paths are missing: "
                     + ", ".join(missing_affinity)
                 )
-    commercial_cpus = _commercial_cpus(tools, experiment)
-    if experiment["commercial_search"]["enabled"]:
+    commercial_needed = (
+        (start_from == "legacy" and experiment["commercial_search"]["enabled"])
+        or start_from == "commercial"
+    )
+    commercial_cpus = _commercial_cpus(tools, experiment) if commercial_needed else 0
+    if start_from in {"legacy", "commercial"} and experiment["commercial_search"]["enabled"]:
         index_root = tools.get("paths", {}).get("commercial_index_root")
         if not index_root or not Path(index_root).is_dir():
             raise PreflightError(f"Commercial production index not found: {index_root}")
@@ -230,6 +284,21 @@ def _scientific_configurations(
 def build_identity(
     experiment: dict[str, Any], tools: dict[str, Any], checked: dict[str, Any],
 ) -> dict[str, Any]:
+    generation = experiment.get("generation", {})
+    generation_artifacts = {}
+    for key in (
+        "rl_config", "reward_metadata", "inference_config", "pocket_str_path",
+        "pocket_emb_path", "base_checkpoint", "seed_smiles_csv",
+    ):
+        value = generation.get(key)
+        if value and Path(value).is_file():
+            generation_artifacts[key] = {"path": value, "sha256": sha256_file(Path(value))}
+    generation_identity_file = experiment.get("generation_identity_file")
+    if generation_identity_file and Path(generation_identity_file).is_file():
+        generation_artifacts["generation_identity"] = {
+            "path": generation_identity_file,
+            "sha256": sha256_file(Path(generation_identity_file)),
+        }
     return {
         "adapter_version": __version__,
         "experiment": public_config(experiment),
@@ -243,6 +312,7 @@ def build_identity(
             "vina_config_sha256": _hash_optional(experiment.get("vina_config")),
             "commercial_index": _index_identity(tools)
             if experiment["commercial_search"]["enabled"] else {},
+            "generation_artifacts": generation_artifacts,
         },
         "scientific_configurations": _scientific_configurations(experiment, tools),
     }
@@ -349,10 +419,10 @@ def _finalize(
 
 def run_workflow(
     experiment: dict[str, Any], tools: dict[str, Any], runs_root: Path,
-    checked: dict[str, Any], resume: bool,
+    checked: dict[str, Any], resume: bool, allow_existing: bool = False,
 ) -> Path:
     experiment_root = (runs_root / experiment["run_id"]).resolve()
-    if experiment_root.exists() and not resume:
+    if experiment_root.exists() and not resume and not allow_existing:
         raise RuntimeError(f"Experiment directory already exists: {experiment_root}")
     experiment_root.mkdir(parents=True, exist_ok=True)
     for name in ("logs", "01_filtering", "03_commercial_search", "04_commercial_filtering", "final"):
@@ -543,6 +613,192 @@ def run_workflow(
         raise RuntimeError(f"Workflow interrupted during {current_stage}") from exc
 
 
+def _prepare_generated_input(
+    experiment: dict[str, Any], tools: dict[str, Any], runs_root: Path,
+    checked: dict[str, Any], resume: bool,
+) -> tuple[Path | None, Path]:
+    """Run optional PPO training and multi-checkpoint generation before evaluation."""
+    root = (runs_root / experiment["run_id"]).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    logs = root / "logs"; logs.mkdir(exist_ok=True)
+    cfg = experiment["generation"]
+    training_dir = root / "00_training"
+    if experiment["start_from"] == "train":
+        metadata = training_dir / "checkpoint_rewards.csv"
+        training_marker = training_dir / "training_completed.json"
+        reuse_training = resume and metadata.is_file() and training_marker.is_file()
+        if reuse_training:
+            marker = json.loads(training_marker.read_text(encoding="utf-8"))
+            if marker.get("checkpoint_rewards_sha256") != sha256_file(metadata):
+                raise RuntimeError("Resume refused: training metadata integrity changed")
+        if not reuse_training:
+            if training_dir.exists():
+                raise RuntimeError(
+                    "PPO training is incomplete and is not automatically resumable; use a new run_id"
+                )
+            spec = pockliggpt.training_command(tools, experiment, training_dir, logs / "00_training.log")
+            Executor().run(spec)
+            if not metadata.is_file():
+                raise OutputValidationError(f"Training metadata not produced: {metadata}")
+            atomic_json(training_marker, {
+                "status": "completed",
+                "checkpoint_rewards_sha256": sha256_file(metadata),
+            })
+        reward_metadata = metadata
+        checkpoint_dir = training_dir / "checkpoints"
+    else:
+        reward_metadata = Path(cfg["reward_metadata"])
+        checkpoint_dir = Path(cfg["checkpoint_dir"]) if cfg.get("checkpoint_dir") else None
+    if cfg["stop_after"] == "training":
+        standalone_identity = {
+            "mode": "training", "experiment": public_config(experiment),
+            "checkpoint_rewards_sha256": sha256_file(reward_metadata),
+            "training_output_directory": str(training_dir),
+        }
+        atomic_json(root / "manifest.json", {
+            "schema_version": 2, "status": "training_completed",
+            "identity": standalone_identity, "identity_hash": stable_hash(standalone_identity),
+        })
+        atomic_json(root / "summary.json", {"run_id": experiment["run_id"], "status": "training_completed", "training_output": str(training_dir)})
+        return None, root
+    generation_dir = root / "00_generation"
+    outputs = pockliggpt.generation_outputs(generation_dir)
+    identity_path = root / "generation_identity.json"
+    reuse_generation = resume and all(path.is_file() for path in outputs) and identity_path.is_file()
+    if reuse_generation:
+        recorded = json.loads(identity_path.read_text(encoding="utf-8"))
+        if recorded.get("configuration") != public_config(cfg):
+            raise RuntimeError("Resume refused: generation configuration changed")
+        for path in outputs:
+            if recorded.get("outputs", {}).get(str(path)) != sha256_file(path):
+                raise RuntimeError("Resume refused: generated output integrity changed")
+    if not reuse_generation:
+        if generation_dir.exists():
+            raise RuntimeError("Incomplete generation artifacts exist; use a new run_id")
+        spec = pockliggpt.generation_command(
+            tools, experiment, generation_dir, reward_metadata, checkpoint_dir,
+            logs / "00_generation.log",
+        )
+        Executor().run(spec)
+        _validate_outputs(outputs)
+    atomic_json(identity_path, {
+        "reward_metadata": {"path": str(reward_metadata), "sha256": sha256_file(reward_metadata)},
+        "outputs": {str(path): sha256_file(path) for path in outputs},
+        "configuration": public_config(cfg),
+    })
+    if cfg["stop_after"] == "generation":
+        standalone_identity = {
+            "mode": "generation", "experiment": public_config(experiment),
+            "generation_identity_sha256": sha256_file(identity_path),
+        }
+        atomic_json(root / "manifest.json", {
+            "schema_version": 2, "status": "generation_completed",
+            "identity": standalone_identity, "identity_hash": stable_hash(standalone_identity),
+        })
+        atomic_json(root / "summary.json", {"run_id": experiment["run_id"], "status": "generation_completed", "generation_output": str(generation_dir)})
+        return None, root
+    return generation_dir / "generated_unique.csv", root
+
+
+def _mark_chemist_boundary(experiment_root: Path, lineage: Path | None = None) -> None:
+    selected = experiment_root / "final" / "final_original_candidates.csv"
+    destination = experiment_root / "final" / "candidates_for_chemist.csv"
+    count = write_candidates_for_chemist(selected, destination, lineage)
+    summary_path = experiment_root / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["status"] = "awaiting_chemist_review" if count else "completed_empty_candidates"
+    summary["candidates_for_chemist"] = count
+    summary["commercial_search_launched"] = False
+    atomic_json(summary_path, summary)
+    manifest_path = experiment_root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["status"] = summary["status"]
+    manifest.setdefault("final_outputs", {})[str(destination)] = sha256_file(destination)
+    atomic_json(manifest_path, manifest)
+
+
+def run_commercial_mode(
+    experiment: dict[str, Any], tools: dict[str, Any], runs_root: Path,
+    checked: dict[str, Any], resume: bool,
+) -> Path:
+    root = (runs_root / experiment["run_id"]).resolve()
+    if root.exists() and not resume:
+        raise RuntimeError(f"Experiment directory already exists: {root}")
+    for name in ("logs", "00_approved", "03_commercial_search", "04_commercial_filtering", "final"):
+        (root / name).mkdir(parents=True, exist_ok=True)
+    source_root = Path(experiment["commercial_search"]["source_experiment"])
+    source_candidates = source_root / "final" / "candidates_for_chemist.csv"
+    if not source_candidates.is_file():
+        raise PreflightError(f"Source candidates_for_chemist.csv not found: {source_candidates}")
+    source_config_path = source_root / "experiment.yaml"
+    if not source_config_path.is_file():
+        raise PreflightError(f"Source effective experiment configuration not found: {source_config_path}")
+    source_config = yaml.safe_load(source_config_path.read_text(encoding="utf-8")) or {}
+    if source_config.get("pocket") != experiment.get("pocket") or source_config.get("evaluation") != experiment.get("evaluation"):
+        raise PreflightError("Commercial mode must preserve the source pocket and evaluation configuration")
+    for key in ("receptor_pdbqt", "receptor_pdb", "vina_config", "molecular_filters_config"):
+        source_value, current_value = source_config.get(key), experiment.get(key)
+        source_hash = sha256_file(Path(source_value)) if source_value else None
+        current_hash = sha256_file(Path(current_value)) if current_value else None
+        if source_hash != current_hash:
+            raise PreflightError(f"Commercial mode scientific input differs from source experiment: {key}")
+    approved = root / "00_approved" / "approved_candidates.csv"
+    approved_count = resolve_approved_molecules(
+        Path(experiment["commercial_search"]["approval_csv"]), source_candidates, approved,
+    )
+    identity = build_identity(experiment, tools, checked)
+    identity["source_experiment"] = {
+        "path": str(source_root), "candidates_sha256": sha256_file(source_candidates),
+        "approval_sha256": sha256_file(Path(experiment["commercial_search"]["approval_csv"])),
+    }
+    manifest = RunManifest(root / "manifest.json", identity, resume)
+    summary = {"run_id": experiment["run_id"], "status": "running", "approved_molecules": approved_count, "stages": {}}
+    final_commercial = root / "final" / "final_commercial_candidates.csv"
+    final_lineage = root / "final" / "final_commercial_lineage.csv"
+    if approved_count == 0:
+        write_empty_candidates(final_commercial); write_empty_lineage(final_lineage)
+        _finalize(manifest, summary, root, "completed_empty", [approved, final_commercial, final_lineage], "No molecules explicitly approved")
+        return root
+    logs = root / "logs"; executor = Executor()
+    commercial_dir = root / "03_commercial_search"
+    spec = commercial_search.command(tools, experiment, approved, commercial_dir, checked["commercial_cpus"], logs / "03_commercial_search.log")
+    commercial_outputs = commercial_search.required_outputs(commercial_dir)
+    execute_stage(manifest, executor, spec, [approved], commercial_outputs, checked["tools"]["commercial_search"], lambda: dict(zip(("relationships", "unique_candidates"), validate_commercial_relationship(*commercial_outputs))))
+    relationships, commercial_pool = validate_commercial_relationship(*commercial_outputs)
+    summary["stages"]["03_commercial_search"] = {
+        "status": "completed", "relationships": relationships,
+        "unique_candidates": commercial_pool,
+    }
+    if commercial_pool == 0:
+        manifest.mark("04_commercial_filtering", "skipped", "No commercial candidates returned")
+        manifest.mark("05_commercial_evaluation", "skipped", "No commercial candidates returned")
+        write_empty_candidates(final_commercial); write_empty_lineage(final_lineage)
+        _finalize(manifest, summary, root, "completed_empty", [approved, final_commercial, final_lineage], "Commercial search returned zero candidates")
+        return root
+    accepted = root / "04_commercial_filtering" / "accepted.csv"
+    filter_config = Path(experiment["molecular_filters_config"]) if experiment.get("molecular_filters_config") else None
+    spec = molecular_filters.command(tools, "04_commercial_filtering", commercial_outputs[1], accepted, filter_config, logs / "04_commercial_filtering.log")
+    execute_stage(manifest, executor, spec, [commercial_outputs[1]] + ([filter_config] if filter_config else []), molecular_filters.outputs(accepted), checked["tools"]["molecular_filters"], lambda: {"accepted": row_count(accepted)})
+    accepted_count = row_count(accepted)
+    summary["stages"]["04_commercial_filtering"] = {"status": "completed", "accepted": accepted_count}
+    if accepted_count == 0:
+        manifest.mark("05_commercial_evaluation", "skipped", "No commercial molecules survived filtering")
+        write_empty_candidates(final_commercial); write_empty_lineage(final_lineage)
+        _finalize(manifest, summary, root, "completed_empty", [approved, final_commercial, final_lineage], "No commercial molecules survived filtering")
+        return root
+    commercial_run = "05_commercial_evaluation"
+    spec = drug_repurposing.command(tools, experiment, commercial_run, accepted, root, commercial_run, logs / f"{commercial_run}.log")
+    eval_outputs = drug_repurposing.required_outputs(root, commercial_run)
+    execute_stage(manifest, executor, spec, [accepted, Path(experiment["receptor_pdbqt"])], eval_outputs, checked["tools"]["drug_repurposing"], lambda: {"selected": row_count(eval_outputs[2])})
+    validate_selected_candidates(eval_outputs[2], accepted)
+    copy_csv(eval_outputs[2], final_commercial)
+    lineage_count = build_lineage(approved, commercial_outputs[0], eval_outputs[2], final_lineage)
+    summary["final_lineage_relationships"] = lineage_count
+    summary["stages"][commercial_run] = {"status": "completed", "selected": row_count(eval_outputs[2])}
+    _finalize(manifest, summary, root, "completed", [approved, final_commercial, final_lineage])
+    return root
+
+
 def main() -> int:
     args = parse_args()
     try:
@@ -557,13 +813,50 @@ def main() -> int:
             )
             if not 1 <= requested_cpus <= 64:
                 raise PreflightError("Commercial search CPUs must be between 1 and 64")
-            print_plan(experiment, tools, runs_root / experiment["run_id"], requested_cpus)
+            mode = experiment["start_from"]
+            print(f"Starting mode: {mode}")
+            if mode in {"legacy", "evaluate"}:
+                dry_experiment = dict(experiment)
+                if mode == "evaluate":
+                    dry_experiment["commercial_search"] = {**experiment["commercial_search"], "enabled": False}
+                print_plan(dry_experiment, tools, runs_root / experiment["run_id"], requested_cpus)
+            elif mode in {"train", "generate"}:
+                root = runs_root / experiment["run_id"]
+                if mode == "train":
+                    Executor(dry_run=True).run(pockliggpt.training_command(tools, experiment, root / "00_training", root / "logs/00_training.log"))
+                metadata = root / "00_training/checkpoint_rewards.csv" if mode == "train" else Path(experiment["generation"]["reward_metadata"])
+                checkpoint_dir = root / "00_training/checkpoints" if mode == "train" else (Path(experiment["generation"]["checkpoint_dir"]) if experiment["generation"].get("checkpoint_dir") else None)
+                Executor(dry_run=True).run(pockliggpt.generation_command(tools, experiment, root / "00_generation", metadata, checkpoint_dir, root / "logs/00_generation.log"))
+                print("Then: MolecularFilters -> drug-repurposing -> candidates_for_chemist.csv -> stop")
+            else:
+                print("Approved IDs/rows -> CommercialAnalogSearch -> MolecularFilters -> drug-repurposing")
             return 0
         checked = preflight(experiment, tools, check_environments=True)
         if args.preflight:
             print(json.dumps({"status": "preflight_ok", **checked}, indent=2))
             return 0
-        result = run_workflow(experiment, tools, runs_root, checked, args.resume)
+        mode = experiment["start_from"]
+        if mode == "commercial":
+            result = run_commercial_mode(experiment, tools, runs_root, checked, args.resume)
+        elif mode in {"train", "generate"}:
+            generated_input, root = _prepare_generated_input(experiment, tools, runs_root, checked, args.resume)
+            if generated_input is None:
+                print(f"Workflow completed: {root}")
+                return 0
+            evaluation_experiment = dict(experiment)
+            evaluation_experiment["input_csv"] = str(generated_input)
+            evaluation_experiment["generation_identity_file"] = str(root / "generation_identity.json")
+            evaluation_experiment["commercial_search"] = {**experiment["commercial_search"], "enabled": False}
+            checked = dict(checked); checked["input"] = _csv_identity(generated_input)
+            result = run_workflow(evaluation_experiment, tools, runs_root, checked, args.resume, allow_existing=True)
+            _mark_chemist_boundary(result, result / "00_generation" / "generation_lineage.csv")
+        elif mode == "evaluate":
+            evaluation_experiment = dict(experiment)
+            evaluation_experiment["commercial_search"] = {**experiment["commercial_search"], "enabled": False}
+            result = run_workflow(evaluation_experiment, tools, runs_root, checked, args.resume)
+            _mark_chemist_boundary(result)
+        else:
+            result = run_workflow(experiment, tools, runs_root, checked, args.resume)
         print(f"Workflow completed: {result}")
         return 0
     except (ConfigError, PreflightError, StageExecutionError, OutputValidationError, RuntimeError) as exc:

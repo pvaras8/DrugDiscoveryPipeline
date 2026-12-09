@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -63,6 +64,63 @@ def copy_csv(source: Path, destination: Path) -> None:
     rows = read_rows(source)
     headers = csv_headers(source)
     _atomic_csv(destination, headers, rows)
+
+
+def write_candidates_for_chemist(
+    selected: Path, destination: Path, lineage: Path | None = None,
+) -> int:
+    """Preserve ranked scientific columns and append generation provenance/review fields."""
+    rows = read_rows(selected)
+    provenance: dict[str, list[dict[str, str]]] = {}
+    if lineage and lineage.is_file():
+        for relation in read_rows(lineage):
+            provenance.setdefault(relation["molecule_id"], []).append(relation)
+    for row in rows:
+        relations = provenance.get(row.get("molecule_id", ""), [])
+        row["checkpoint_provenance"] = json.dumps(relations, sort_keys=True) if relations else ""
+        row["approved"] = ""
+        row["comments"] = ""
+    headers = csv_headers(selected)
+    for name in ("checkpoint_provenance", "approved", "comments"):
+        if name not in headers:
+            headers.append(name)
+    _atomic_csv(destination, headers, rows)
+    return len(rows)
+
+
+def resolve_approved_molecules(
+    approval_csv: Path, source_candidates: Path, destination: Path,
+) -> int:
+    """Resolve explicit approvals by stable ID and validate molecular identity."""
+    source_rows = read_rows(source_candidates)
+    source = {row.get("molecule_id", ""): row for row in source_rows}
+    if "" in source or len(source) != len(source_rows):
+        raise OutputValidationError("Source candidates require unique populated molecule_id values")
+    approved_rows = read_rows(approval_csv)
+    if not approved_rows:
+        _atomic_csv(destination, csv_headers(source_candidates), [])
+        return 0
+    headers = csv_headers(approval_csv)
+    has_decisions = "approved" in headers
+    accepted: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for requested in approved_rows:
+        if has_decisions and str(requested.get("approved", "")).strip().lower() not in {"true", "yes", "1", "approved"}:
+            continue
+        molecule_id = str(requested.get("molecule_id", "")).strip()
+        if not molecule_id or molecule_id in seen:
+            raise OutputValidationError("Approval input contains missing or duplicate molecule IDs")
+        if molecule_id not in source:
+            raise OutputValidationError(f"Approved molecule is absent from source evaluation: {molecule_id}")
+        original = source[molecule_id]
+        supplied_smiles = str(requested.get("SMILES") or requested.get("smiles") or "").strip()
+        original_smiles = str(original.get("SMILES") or original.get("smiles") or "").strip()
+        if supplied_smiles and supplied_smiles != original_smiles:
+            raise OutputValidationError(f"Approved molecular identity does not match source: {molecule_id}")
+        accepted.append(original)
+        seen.add(molecule_id)
+    _atomic_csv(destination, csv_headers(source_candidates), accepted)
+    return len(accepted)
 
 
 def write_empty_candidates(destination: Path) -> None:

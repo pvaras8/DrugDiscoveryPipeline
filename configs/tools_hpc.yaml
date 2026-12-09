@@ -3,6 +3,17 @@ execution:
   conda_executable: conda
 
 tools:
+  pockliggpt_train:
+    repository: /LUSTRE/users/pvaras/PockLigGPT_official
+    environment: pockliggpt_vina
+    entrypoint: scripts/run_rl_pipeline.py
+    environment_variables: {}
+  pockliggpt_generate:
+    repository: /LUSTRE/users/pvaras/PockLigGPT_official
+    environment: pockliggpt_vina
+    entrypoint: scripts/generate_multi_checkpoint.py
+    environment_variables:
+      PYTHONPATH: /LUSTRE/users/pvaras/PockLigGPT_official
   molecular_filters:
     repository: /LUSTRE/users/pvaras/MolecularFilters
     environment: molecular_filters

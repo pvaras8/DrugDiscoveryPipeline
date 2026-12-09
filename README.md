@@ -1,4 +1,4 @@
-# DrugDiscoveryPipeline V1
+# DrugDiscoveryPipeline V2
 
 Lightweight deterministic orchestration of the published `MolecularFilters`,
 `drug-repurposing`, and `CommercialAnalogSearch` command-line interfaces. Each
@@ -15,8 +15,23 @@ scientific ranking or thresholding itself.
    same target, pocket, and drug-repurposing configuration.
 5. Export unique final candidates and one-to-many molecular lineage.
 
-PockLigGPT generation, ADMET integration, multi-target orchestration, and SGE
-submission are intentionally outside V1.
+V2 adds PockLigGPT PPO training, deterministic multi-checkpoint generation,
+and a mandatory medicinal-chemist boundary. The original V1 behavior remains
+available when `start_from` is omitted (`legacy` mode).
+
+## Starting modes
+
+- `train`: PPO training, checkpoint selection, generation, filtering,
+  scientific evaluation, then stop for human review.
+- `generate`: use researcher-supplied checkpoint reward metadata without
+  repeating training, then follow the same evaluation path.
+- `evaluate`: start from an existing molecular CSV and stop for review.
+- `commercial`: resolve only explicit approvals against a source experiment,
+  then run commercial search, filtering, and the same scientific evaluation.
+
+Training-only and generation-only runs use `generation.stop_after: training`
+or `generation.stop_after: generation`. New V2 modes never launch commercial
+search automatically.
 
 ## Installation
 
@@ -53,6 +68,9 @@ Infrastructure and experiment configuration are deliberately separate:
   executables without assuming local Conda environments.
 - `configs/example_experiment.yaml` contains an explicitly unvalidated 8PPR
   example. Verify the input and receptor paths before use.
+- `configs/train_to_chemist.example.yaml`, `generate_to_chemist.example.yaml`,
+  `evaluate_csv.example.yaml`, and `commercial_approved.example.yaml` document
+  the four V2 entry points.
 
 `drug-repurposing` is always launched from `repurposing_full`. It invokes Boltz
 internally through `boltz2`; the orchestrator never launches the main protocol
@@ -119,6 +137,14 @@ coordinates, and three positive pocket dimensions. A receptor PDB is optional.
 
 ```text
 runs/EXPERIMENT_ID/
+├── 00_training/                 # train mode only
+├── 00_generation/               # train/generate modes
+│   ├── checkpoint_selection.csv
+│   ├── generated_raw.csv
+│   ├── generated_unique.csv
+│   ├── generation_lineage.csv
+│   ├── generation_summary.json
+│   └── raw_by_checkpoint/
 ├── experiment.yaml
 ├── effective_tools.yaml
 ├── manifest.json
@@ -131,12 +157,54 @@ runs/EXPERIMENT_ID/
 ├── 05_commercial_evaluation/
 └── final/
     ├── final_original_candidates.csv
+    ├── candidates_for_chemist.csv
     ├── final_commercial_candidates.csv
     └── final_commercial_lineage.csv
 ```
 
 The evaluation directories are native drug-repurposing run directories. Large
 docking and Boltz artifacts are not copied.
+
+`candidates_for_chemist.csv` preserves the scientific ranking order and all
+published columns, adds serialized one-to-many `checkpoint_provenance`, and
+adds empty `approved` and `comments` fields. Its terminal state is
+`awaiting_chemist_review`; an empty result uses `completed_empty_candidates`.
+
+Checkpoint selection defaults to `best_per_window`: ordered epochs are split
+into nonoverlapping integer windows and the maximum reward in each window is
+chosen, with earlier epochs winning ties. `best_only` and `explicit_epochs`
+are also supported. Identical checkpoint aliases are deduplicated by SHA-256.
+
+Reward-weighted generation uses `reward ** reward_exponent` (default 2.0).
+Quotas use deterministic largest-remainder rounding; any zero allocation is
+rebalanced from the largest allocation when the budget permits, and allocations
+sum exactly to the requested budget. Weighted allocation rejects zero, negative, missing, or nonfinite
+rewards; `uniform` is the explicit alternative.
+
+Standalone multi-checkpoint generation:
+
+```bash
+conda run --no-capture-output -n pockliggpt_vina \
+  python /LUSTRE/users/pvaras/PockLigGPT_official/scripts/generate_multi_checkpoint.py \
+  --reward-metadata /path/checkpoint_rewards.csv \
+  --checkpoint-dir /path/checkpoints \
+  --config /path/inference.yaml \
+  --pocket-str-path /path/target_pocket.txt \
+  --pocket-emb-path /path/target_embedding.npy \
+  --output-dir /path/new_generation_output \
+  --total-molecules 10000 --selection-strategy best_per_window \
+  --num-checkpoints 5 --allocation-strategy reward_weighted \
+  --reward-exponent 2.0 --seed 42 --device auto
+```
+
+Run any complete V2 mode by selecting its configuration:
+
+```bash
+python run_pipeline.py --config configs/train_to_chemist.example.yaml --tools-config configs/tools_hpc.yaml --runs-root runs
+python run_pipeline.py --config configs/generate_to_chemist.example.yaml --tools-config configs/tools_hpc.yaml --runs-root runs
+python run_pipeline.py --config configs/evaluate_csv.example.yaml --tools-config configs/tools_hpc.yaml --runs-root runs
+python run_pipeline.py --config configs/commercial_approved.example.yaml --tools-config configs/tools_hpc.yaml --runs-root runs
+```
 
 ## Final schemas
 

@@ -72,6 +72,34 @@ with open(out/"pipeline_input.csv","w",newline="") as h: w=csv.DictWriter(h,fiel
 '''
 
 
+GENERATION_SCRIPT = r'''
+import argparse, csv, json
+from pathlib import Path
+p=argparse.ArgumentParser()
+for name in ("reward-metadata","checkpoint-dir","selection-strategy","num-checkpoints","allocation-strategy","reward-exponent","total-molecules","config","output-dir","pocket-str-path","pocket-emb-path","seed","device","explicit-epochs","base-checkpoint","seed-smiles-csv","seed-smiles-column","batch-size","dtype","max-attempt-multiplier"): p.add_argument("--"+name)
+a=p.parse_args(); out=Path(a.output_dir); out.mkdir(parents=True)
+def write(name, fields, rows):
+    with open(out/name,"w",newline="") as h:
+        w=csv.DictWriter(h,fieldnames=fields); w.writeheader(); w.writerows(rows)
+write("checkpoint_selection.csv",["checkpoint_epoch","checkpoint_reward","allocation"],[{"checkpoint_epoch":1,"checkpoint_reward":2,"allocation":int(a.total_molecules)}])
+raw=[{"generated_smiles":"CCO","checkpoint_epoch":1},{"generated_smiles":"OCC","checkpoint_epoch":1}]
+write("generated_raw.csv",list(raw[0]),raw)
+write("generated_unique.csv",["molecule_id","SMILES","canonical_smiles"],[{"molecule_id":"PG-1","SMILES":"CCO","canonical_smiles":"CCO"}])
+write("generation_lineage.csv",["molecule_id","canonical_smiles","generated_smiles","checkpoint_epoch","checkpoint_reward","checkpoint_path","generation_seed","sample_index"],[{"molecule_id":"PG-1","canonical_smiles":"CCO","generated_smiles":"CCO","checkpoint_epoch":1,"checkpoint_reward":2,"checkpoint_path":"e1.pt","generation_seed":43,"sample_index":0},{"molecule_id":"PG-1","canonical_smiles":"CCO","generated_smiles":"OCC","checkpoint_epoch":1,"checkpoint_reward":2,"checkpoint_path":"e1.pt","generation_seed":43,"sample_index":1}])
+(out/"generation_summary.json").write_text(json.dumps({"requested_samples":int(a.total_molecules),"unique_molecules":1}))
+'''
+
+
+TRAIN_SCRIPT = r'''
+import csv, sys
+from pathlib import Path
+target=Path(sys.argv[sys.argv.index("--output-dir")+1]); (target/"checkpoints").mkdir(parents=True)
+checkpoint=target/"checkpoints"/"target_epoch_001.pt"; checkpoint.write_bytes(b"checkpoint")
+with open(target/"checkpoint_rewards.csv","w",newline="") as h:
+    w=csv.DictWriter(h,fieldnames=["epoch","reward","checkpoint_path"]); w.writeheader(); w.writerow({"epoch":1,"reward":2.0,"checkpoint_path":checkpoint})
+'''
+
+
 def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fields = list(rows[0]) if rows else ["molecule_id", "SMILES"]
@@ -88,6 +116,8 @@ def project(tmp_path: Path) -> dict[str, Path]:
         ("filters", "run_filters.py", FILTER_SCRIPT),
         ("drug", "run_docking.py", DRUG_SCRIPT),
         ("commercial", "commercial.py", COMMERCIAL_SCRIPT),
+        ("pock", "generate.py", GENERATION_SCRIPT),
+        ("pock_train", "train.py", TRAIN_SCRIPT),
     ):
         repository = tmp_path / name
         repository.mkdir()
@@ -109,6 +139,8 @@ def project(tmp_path: Path) -> dict[str, Path]:
             "molecular_filters": {"repository": str(repositories["filters"]), "executable": sys.executable, "entrypoint": "run_filters.py"},
             "drug_repurposing": {"repository": str(repositories["drug"]), "executable": sys.executable, "entrypoint": "run_docking.py"},
             "commercial_search": {"repository": str(repositories["commercial"]), "executable": sys.executable, "entrypoint": "commercial.py"},
+            "pockliggpt_generate": {"repository": str(repositories["pock"]), "executable": sys.executable, "entrypoint": "generate.py"},
+            "pockliggpt_train": {"repository": str(repositories["pock_train"]), "executable": sys.executable, "entrypoint": "train.py"},
         },
         "paths": {"commercial_index_root": str(index), "commercial_local_cache": str(tmp_path / "cache"), "boltz_msa_cache": str(tmp_path / "msa")},
         "resources": {"commercial_cpus": 1},
@@ -291,3 +323,112 @@ def test_missing_ids_are_generated_and_preserved(project: dict[str, Path]) -> No
     with final.open() as handle:
         rows = list(csv.DictReader(handle))
     assert rows[0]["molecule_id"] == "MF-0001"
+
+
+def test_evaluate_mode_stops_for_human_review(project: dict[str, Path]) -> None:
+    data = yaml.safe_load(project["experiment"].read_text())
+    data["start_from"] = "evaluate"
+    project["experiment"].write_text(yaml.safe_dump(data))
+    result = invoke(project)
+    assert result.returncode == 0, result.stderr
+    root = project["root"] / "runs" / "test_run"
+    summary = json.loads((root / "summary.json").read_text())
+    assert summary["status"] == "awaiting_chemist_review"
+    assert summary["commercial_search_launched"] is False
+    rows = list(csv.DictReader((root / "final" / "candidates_for_chemist.csv").open()))
+    assert rows and rows[0]["approved"] == "" and rows[0]["comments"] == ""
+    assert not (root / "03_commercial_search" / "pipeline_input.csv").exists()
+
+
+def test_generate_mode_skips_training_and_preserves_provenance(project: dict[str, Path]) -> None:
+    checkpoint = project["root"] / "epoch.pt"; checkpoint.write_bytes(b"checkpoint")
+    rewards = project["root"] / "rewards.csv"
+    rewards.write_text(f"epoch,reward,checkpoint_path\n1,2.0,{checkpoint}\n")
+    inference = project["root"] / "inference.yaml"; inference.write_text("x: 1\n")
+    pocket_str = project["root"] / "pocket.txt"; pocket_str.write_text("AAA\n")
+    pocket_emb = project["root"] / "pocket.npy"; pocket_emb.write_bytes(b"embedding")
+    data = yaml.safe_load(project["experiment"].read_text())
+    data.update({"start_from": "generate", "input_csv": None, "generation": {
+        "reward_metadata": str(rewards), "checkpoint_dir": str(project["root"]),
+        "inference_config": str(inference), "pocket_str_path": str(pocket_str),
+        "pocket_emb_path": str(pocket_emb), "total_molecules": 2,
+        "checkpoint_selection": {"strategy": "best_only", "num_checkpoints": 1},
+        "allocation": {"strategy": "uniform"},
+    }})
+    project["experiment"].write_text(yaml.safe_dump(data))
+    result = invoke(project)
+    assert result.returncode == 0, result.stderr
+    root = project["root"] / "runs" / "test_run"
+    assert not (root / "00_training").exists()
+    candidates = list(csv.DictReader((root / "final" / "candidates_for_chemist.csv").open()))
+    assert candidates[0]["molecule_id"] == "PG-1"
+    assert len(json.loads(candidates[0]["checkpoint_provenance"])) == 2
+    resumed = invoke(project, "--resume")
+    assert resumed.returncode == 0, resumed.stderr
+    assert "safely reused from manifest" in resumed.stdout
+
+
+def test_full_fake_training_to_chemist_execution(project: dict[str, Path]) -> None:
+    rl_config = project["root"] / "rl.yaml"; rl_config.write_text("x: 1\n")
+    inference = project["root"] / "inference.yaml"; inference.write_text("x: 1\n")
+    pocket_str = project["root"] / "pocket.txt"; pocket_str.write_text("AAA\n")
+    pocket_emb = project["root"] / "pocket.npy"; pocket_emb.write_bytes(b"embedding")
+    data = yaml.safe_load(project["experiment"].read_text())
+    data.update({"start_from": "train", "input_csv": None, "generation": {
+        "rl_config": str(rl_config), "inference_config": str(inference),
+        "pocket_str_path": str(pocket_str), "pocket_emb_path": str(pocket_emb),
+        "total_molecules": 2, "checkpoint_selection": {"strategy": "best_only", "num_checkpoints": 1},
+        "allocation": {"strategy": "uniform"},
+    }})
+    project["experiment"].write_text(yaml.safe_dump(data))
+    result = invoke(project)
+    assert result.returncode == 0, result.stderr
+    root = project["root"] / "runs" / "test_run"
+    assert (root / "00_training" / "checkpoint_rewards.csv").is_file()
+    assert (root / "00_generation" / "generated_unique.csv").is_file()
+    assert json.loads((root / "summary.json").read_text())["status"] == "awaiting_chemist_review"
+
+
+def test_standalone_training_stops_before_generation(project: dict[str, Path]) -> None:
+    rl_config = project["root"] / "rl.yaml"; rl_config.write_text("x: 1\n")
+    inference = project["root"] / "inference.yaml"; inference.write_text("x: 1\n")
+    pocket_str = project["root"] / "pocket.txt"; pocket_str.write_text("AAA\n")
+    pocket_emb = project["root"] / "pocket.npy"; pocket_emb.write_bytes(b"embedding")
+    data = yaml.safe_load(project["experiment"].read_text())
+    data.update({"start_from": "train", "input_csv": None, "generation": {
+        "rl_config": str(rl_config), "inference_config": str(inference),
+        "pocket_str_path": str(pocket_str), "pocket_emb_path": str(pocket_emb),
+        "stop_after": "training",
+    }})
+    project["experiment"].write_text(yaml.safe_dump(data))
+    result = invoke(project)
+    assert result.returncode == 0, result.stderr
+    root = project["root"] / "runs" / "test_run"
+    assert json.loads((root / "summary.json").read_text())["status"] == "training_completed"
+    assert json.loads((root / "manifest.json").read_text())["status"] == "training_completed"
+    assert not (root / "00_generation").exists()
+
+
+def test_commercial_mode_uses_only_explicitly_approved_ids(project: dict[str, Path]) -> None:
+    data = yaml.safe_load(project["experiment"].read_text())
+    data["start_from"] = "evaluate"
+    project["experiment"].write_text(yaml.safe_dump(data))
+    assert invoke(project).returncode == 0
+    source = project["root"] / "runs" / "test_run"
+    approval = project["root"] / "approval.csv"
+    write_csv(approval, [
+        {"molecule_id": "q1", "approved": "yes"},
+        {"molecule_id": "q2", "approved": ""},
+    ])
+    data["run_id"] = "commercial_run"
+    data["start_from"] = "commercial"
+    data["input_csv"] = None
+    data["commercial_search"].update({
+        "source_experiment": str(source), "approval_csv": str(approval),
+    })
+    project["experiment"].write_text(yaml.safe_dump(data))
+    result = invoke(project)
+    assert result.returncode == 0, result.stderr
+    approved_path = project["root"] / "runs" / "commercial_run" / "00_approved" / "approved_candidates.csv"
+    approved = list(csv.DictReader(approved_path.open()))
+    assert [row["molecule_id"] for row in approved] == ["q1"]

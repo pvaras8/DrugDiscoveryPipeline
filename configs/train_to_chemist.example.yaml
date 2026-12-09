@@ -1,0 +1,18 @@
+run_id: 5aan_train_v2
+start_from: train
+receptor_pdbqt: ../receptors/5AAN_receptor_prepared.pdbqt
+receptor_pdb: null
+molecular_filters_config: null
+vina_config: null
+pocket: {center: [0, 0, 0], size: [20, 20, 20]}
+generation:
+  rl_config: /LUSTRE/users/pvaras/PockLigGPT_official/config/rl/sequence_add.yaml
+  inference_config: /LUSTRE/users/pvaras/PockLigGPT_official/config/inference/sequence_add.yaml
+  pocket_str_path: /LUSTRE/users/pvaras/PockLigGPT_official/conditioning/5AAN_pocket_sequence_3l.txt
+  pocket_emb_path: /LUSTRE/users/pvaras/PockLigGPT_official/conditioning/5AAN_prott5_embeddings.npy
+  total_molecules: 10000
+  seed: 42
+  checkpoint_selection: {strategy: best_per_window, num_checkpoints: 5}
+  allocation: {strategy: reward_weighted, reward_exponent: 2.0}
+evaluation: {run_boltz: true, boltz_environment: boltz2, boltz_msa_mode: auto}
+commercial_search: {enabled: false, providers: [enamine], mode: topk, top_k: 20, threshold: 0.5, chunk_size: 100000, cpus: 60}

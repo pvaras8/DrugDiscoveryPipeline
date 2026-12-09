@@ -43,7 +43,7 @@ def load_tools_config(path: Path) -> dict[str, Any]:
     missing = required - set(tools)
     if missing:
         raise ConfigError(f"Missing tool configuration: {', '.join(sorted(missing))}")
-    for name in required:
+    for name in tools:
         tool = tools[name]
         if not isinstance(tool, dict):
             raise ConfigError(f"tools.{name} must be a mapping")
@@ -75,10 +75,16 @@ def load_experiment_config(path: Path) -> dict[str, Any]:
     if not run_id or any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for char in run_id):
         raise ConfigError("run_id must use only letters, numbers, underscores, and hyphens")
     config["run_id"] = run_id
+    start_from = str(config.get("start_from", "legacy")).strip().lower()
+    if start_from not in {"legacy", "train", "generate", "evaluate", "commercial"}:
+        raise ConfigError("start_from must be train, generate, evaluate, commercial, or legacy")
+    config["start_from"] = start_from
     for key in ("input_csv", "receptor_pdbqt", "receptor_pdb", "molecular_filters_config", "vina_config"):
         config[key] = _absolute(config.get(key), base)
-    if not config.get("input_csv") or not config.get("receptor_pdbqt"):
-        raise ConfigError("input_csv and receptor_pdbqt are required")
+    if start_from in {"legacy", "evaluate"} and not config.get("input_csv"):
+        raise ConfigError("input_csv is required for evaluate and legacy modes")
+    if not config.get("receptor_pdbqt"):
+        raise ConfigError("receptor_pdbqt is required")
     pocket = config.get("pocket")
     if not isinstance(pocket, dict):
         raise ConfigError("pocket.center and pocket.size are required")
@@ -108,6 +114,39 @@ def load_experiment_config(path: Path) -> dict[str, Any]:
         raise ConfigError("commercial_search.mode must be topk or fixed")
     if not isinstance(commercial["providers"], list) or not commercial["providers"]:
         raise ConfigError("commercial_search.providers must be a non-empty list")
+    generation = config.setdefault("generation", {})
+    if start_from in {"train", "generate"}:
+        for key in ("inference_config", "pocket_str_path", "pocket_emb_path"):
+            generation[key] = _absolute(generation.get(key), base)
+            if not generation[key]:
+                raise ConfigError(f"generation.{key} is required for {start_from} mode")
+        for key in ("checkpoint_dir", "reward_metadata", "rl_config", "base_checkpoint", "seed_smiles_csv"):
+            generation[key] = _absolute(generation.get(key), base)
+        if start_from == "train" and not generation.get("rl_config"):
+            raise ConfigError("generation.rl_config is required for train mode")
+        if start_from == "generate" and not generation.get("reward_metadata"):
+            raise ConfigError("generation.reward_metadata is required for generate mode")
+        generation.setdefault("total_molecules", 10000)
+        generation.setdefault("seed", 42)
+        generation.setdefault("device", "auto")
+        generation.setdefault("stop_after", "chemist_review")
+        selection = generation.setdefault("checkpoint_selection", {})
+        selection.setdefault("strategy", "best_per_window")
+        selection.setdefault("num_checkpoints", 5)
+        selection.setdefault("explicit_epochs", [])
+        allocation = generation.setdefault("allocation", {})
+        allocation.setdefault("strategy", "reward_weighted")
+        allocation.setdefault("reward_exponent", 2.0)
+        if generation["stop_after"] not in {"training", "generation", "chemist_review"}:
+            raise ConfigError("generation.stop_after must be training, generation, or chemist_review")
+        if start_from == "generate" and generation["stop_after"] == "training":
+            raise ConfigError("generate mode cannot stop after training because it does not train")
+    if start_from == "commercial":
+        for key in ("approval_csv", "source_experiment"):
+            commercial[key] = _absolute(commercial.get(key), base)
+        if not commercial.get("approval_csv") or not commercial.get("source_experiment"):
+            raise ConfigError("commercial mode requires commercial_search.approval_csv and source_experiment")
+        commercial["enabled"] = True
     config["_source"] = str(path.resolve())
     return config
 
