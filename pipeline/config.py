@@ -99,6 +99,21 @@ def load_experiment_config(path: Path) -> dict[str, Any]:
     evaluation.setdefault("run_boltz", True)
     evaluation.setdefault("boltz_environment", "boltz2")
     evaluation.setdefault("boltz_msa_mode", "auto")
+    evaluation.setdefault("boltz_max_molecules", None)
+    if evaluation["boltz_max_molecules"] is not None:
+        raw_boltz_limit = evaluation["boltz_max_molecules"]
+        if isinstance(raw_boltz_limit, bool) or (
+            isinstance(raw_boltz_limit, float) and not raw_boltz_limit.is_integer()
+        ):
+            raise ConfigError("evaluation.boltz_max_molecules must be null or a positive integer")
+        try:
+            evaluation["boltz_max_molecules"] = int(raw_boltz_limit)
+        except (TypeError, ValueError) as exc:
+            raise ConfigError(
+                "evaluation.boltz_max_molecules must be null or a positive integer"
+            ) from exc
+        if evaluation["boltz_max_molecules"] <= 0:
+            raise ConfigError("evaluation.boltz_max_molecules must be null or a positive integer")
     if evaluation.get("boltz_msa_path"):
         evaluation["boltz_msa_path"] = _absolute(evaluation["boltz_msa_path"], base)
     if evaluation["boltz_msa_mode"] not in {"empty", "auto", "local"}:

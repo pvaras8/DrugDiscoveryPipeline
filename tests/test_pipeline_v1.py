@@ -9,6 +9,7 @@ import sys
 import pytest
 import yaml
 
+from adapters import drug_repurposing
 from pipeline.config import ConfigError, load_experiment_config
 from pipeline.execution import tool_command
 from pipeline.reporting import validate_commercial_relationship
@@ -259,6 +260,20 @@ def test_config_rejects_invalid_pocket(tmp_path: Path) -> None:
         load_experiment_config(path)
 
 
+@pytest.mark.parametrize("limit", [0, -1, 1.5, True])
+def test_config_rejects_nonpositive_or_noninteger_boltz_limit(
+    tmp_path: Path, limit,
+) -> None:
+    path = tmp_path / "bad_limit.yaml"
+    path.write_text(yaml.safe_dump({
+        "run_id": "x", "input_csv": "x.csv", "receptor_pdbqt": "r.pdbqt",
+        "pocket": {"center": [1, 2, 3], "size": [20, 20, 20]},
+        "evaluation": {"boltz_max_molecules": limit},
+    }))
+    with pytest.raises(ConfigError, match="positive integer"):
+        load_experiment_config(path)
+
+
 def test_conda_command_uses_correct_environment(tmp_path: Path) -> None:
     tools = {"execution": {"conda_executable": "mamba"}, "tools": {
         "drug_repurposing": {"repository": str(tmp_path), "environment": "repurposing_full", "entrypoint": "run_docking.py"}
@@ -267,6 +282,32 @@ def test_conda_command_uses_correct_environment(tmp_path: Path) -> None:
     assert command[:5] == ["mamba", "run", "--no-capture-output", "-n", "repurposing_full"]
     assert command[5] == "python"
     assert environment == "repurposing_full"
+
+
+@pytest.mark.parametrize(
+    ("configured_limit", "expected"),
+    [("omitted", None), (None, None), (123, "123")],
+)
+def test_optional_boltz_limit_is_forwarded_only_when_positive(
+    project: dict[str, Path], configured_limit, expected,
+) -> None:
+    data = yaml.safe_load(project["experiment"].read_text())
+    if configured_limit == "omitted":
+        data["evaluation"].pop("boltz_max_molecules", None)
+    else:
+        data["evaluation"]["boltz_max_molecules"] = configured_limit
+    project["experiment"].write_text(yaml.safe_dump(data))
+    experiment = load_experiment_config(project["experiment"])
+    tools = yaml.safe_load(project["tools"].read_text())
+    spec = drug_repurposing.command(
+        tools, experiment, "evaluation", project["input"], project["root"],
+        "native", project["root"] / "evaluation.log",
+    )
+    if expected is None:
+        assert "--boltz-max-molecules" not in spec.argv
+    else:
+        index = spec.argv.index("--boltz-max-molecules")
+        assert spec.argv[index + 1] == expected
 
 
 def test_commercial_relationship_rejects_orphan_candidate(tmp_path: Path) -> None:

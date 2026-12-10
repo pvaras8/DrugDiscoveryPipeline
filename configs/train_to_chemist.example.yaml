@@ -15,5 +15,5 @@ generation:
   strict_checkpoint_integrity: false
   checkpoint_selection: {strategy: best_per_window, num_checkpoints: 5}
   allocation: {strategy: reward_weighted, reward_exponent: 2.0}
-evaluation: {run_boltz: true, boltz_environment: boltz2, boltz_msa_mode: auto}
+evaluation: {run_boltz: true, boltz_environment: boltz2, boltz_msa_mode: auto, boltz_max_molecules: null}
 commercial_search: {enabled: false, providers: [enamine], mode: topk, top_k: 20, threshold: 0.5, chunk_size: 100000, cpus: 60}

@@ -14,8 +14,8 @@ evaluation:
   run_boltz: true
   boltz_environment: boltz2
   boltz_msa_mode: auto
+  boltz_max_molecules: null
   # Omitted values use the published drug-repurposing scientific defaults:
-  # boltz_max_molecules: null
   # boltz_vina_quantile: null
   allow_non_protonated_receptor: false
 

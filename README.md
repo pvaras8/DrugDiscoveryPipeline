@@ -75,6 +75,10 @@ Infrastructure and experiment configuration are deliberately separate:
 `drug-repurposing` is always launched from `repurposing_full`. It invokes Boltz
 internally through `boltz2`; the orchestrator never launches the main protocol
 from `boltz2` and never splits Vina, SVR, or Boltz into separate stages.
+`evaluation.boltz_max_molecules` defaults to `null`: omitting it or setting it
+to `null` forwards no cap, so every molecule in the selected affinity quantile
+is evaluated by Boltz-2. A positive integer remains available as an explicit
+researcher-defined limit.
 
 ## Commands
 

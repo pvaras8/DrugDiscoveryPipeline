@@ -3,7 +3,7 @@ start_from: commercial
 receptor_pdbqt: ../receptors/target_receptor_prepared.pdbqt
 receptor_pdb: null
 pocket: {center: [0, 0, 0], size: [20, 20, 20]}
-evaluation: {run_boltz: true, boltz_environment: boltz2, boltz_msa_mode: auto}
+evaluation: {run_boltz: true, boltz_environment: boltz2, boltz_msa_mode: auto, boltz_max_molecules: null}
 commercial_search:
   source_experiment: /LUSTRE/users/pvaras/DrugDiscoveryPipeline/runs/original_run_id
   approval_csv: ../input_csvs/chemist_approved.csv
