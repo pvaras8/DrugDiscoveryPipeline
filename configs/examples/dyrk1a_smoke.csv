@@ -1,0 +1,8 @@
+molecule_id,SMILES
+DB00201,Cn1c(=O)c2c(ncn2C)n(C)c1=O
+DB00945,CC(=O)Oc1ccccc1C(=O)O
+DB01050,CC(C)Cc1ccc(C(C)C(=O)O)cc1
+DB00331,CN(C)C(=N)NC(=N)N
+DB00571,CC(C)NCC(O)COc1cccc2ccccc12
+DB00788;DB08298,COc1ccc2cc([C@H](C)C(=O)O)ccc2c1
+DB00564,NC(=O)N1c2ccccc2C=Cc2ccccc21

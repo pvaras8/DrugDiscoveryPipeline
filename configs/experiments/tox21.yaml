@@ -1,0 +1,9 @@
+# tox21.yaml
+schema_version: 2
+run_id: tox21
+output_root: ../../runs/unified
+infrastructure: ../infrastructure/local.yaml
+protocol: ../protocols/reference.yaml
+steps: [tox21]
+inputs:
+  molecules_csv: ../examples/dyrk1a_smoke.csv

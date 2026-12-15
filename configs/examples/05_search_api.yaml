@@ -1,0 +1,15 @@
+# SearchConfig para load_search_config(...). La CLI compare/search recibe flags.
+mode: topk  # topk, fixed o fallback.
+threshold: 0.80  # Mínimo Tanimoto en fixed; primer umbral en fallback.
+fallback_thresholds: [0.75, 0.70]  # Usados en fallback; ajustar para que desciendan desde threshold.
+max_results: null  # null evita un tope adicional de resultados.
+all_above_minimum: false  # true usa el menor umbral en fallback.
+n_workers: 1  # Número de procesos.
+disk_chunk_size: 100000  # Huellas por bloque.
+top_k: 20  # Número de vecinos solicitados en topk.
+fingerprint:
+  kind: morgan  # morgan o rdkit; el índice debe corresponder al tipo y parámetros.
+  radius: 2  # Radio de Morgan.
+  n_bits: 2048  # Longitud de la huella.
+  min_path: 1  # Longitud mínima de caminos para rdkit.
+  max_path: 7  # Longitud máxima de caminos para rdkit.

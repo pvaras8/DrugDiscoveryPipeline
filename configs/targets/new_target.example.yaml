@@ -1,0 +1,10 @@
+# Copy this profile and set the original PDB, its chain and measured pocket.
+id: new_target
+receptor_pdb: ../../receptors/new_target.pdb
+# Provide this key only for a matching, reviewed PDBQT. The runner also looks
+# for new_target.pdbqt or new_target_prepared.pdbqt alongside the PDB.
+receptor_pdbqt: null
+chain: A
+pocket:
+  center: [0.0, 0.0, 0.0]  # Replace with the measured center in Å.
+  size: [20, 20, 20]      # Replace if needed for your binding site.

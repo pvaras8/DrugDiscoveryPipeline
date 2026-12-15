@@ -33,6 +33,11 @@ def _quote(value: str) -> str:
     return repr(value)
 
 
+def python_entrypoint(tool: dict[str, Any]) -> bool:
+    kind = tool.get("entrypoint_kind")
+    return kind == "script" if kind else str(tool["entrypoint"]).endswith(".py")
+
+
 def tool_command(tools: dict[str, Any], tool_name: str, arguments: list[str]) -> tuple[list[str], str | None]:
     tool = tools["tools"][tool_name]
     entrypoint = str(tool["entrypoint"])
@@ -45,9 +50,9 @@ def tool_command(tools: dict[str, Any], tool_name: str, arguments: list[str]) ->
             str(tools["execution"].get("conda_executable", "conda")),
             "run", "--no-capture-output", "-n", str(environment),
         ]
-        if entrypoint.endswith(".py"):
+        if python_entrypoint(tool):
             base.append("python")
-    if entrypoint.endswith(".py"):
+    if python_entrypoint(tool):
         resolved_entrypoint = Path(str(tool["repository"])) / entrypoint
         base.append(str(resolved_entrypoint.resolve()))
     elif not executable:
@@ -126,7 +131,7 @@ def environment_available(tools: dict[str, Any], tool_name: str) -> tuple[bool, 
     if completed.returncode != 0:
         return False, detail
     entrypoint = str(tool["entrypoint"])
-    if not entrypoint.endswith(".py"):
+    if not python_entrypoint(tool):
         probe = subprocess.run(
             [
                 conda, "run", "--no-capture-output", "-n", environment,

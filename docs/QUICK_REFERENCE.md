@@ -1,0 +1,64 @@
+# Referencia rápida de DrugDiscoveryPipeline
+
+## Antes del primer experimento
+
+Trabaje desde la raíz de `DrugDiscoveryPipeline` con el entorno `drug_discovery_pipeline` activo. Copie [configs/infrastructure/local.yaml](../configs/infrastructure/local.yaml) a un perfil como `workstation.local.yaml` y configure repositorios, Conda o ejecutables, recursos y cachés. Apunte `infrastructure` del experimento a esa copia. El sufijo `.local.yaml` mantiene la configuración de máquina fuera de Git. El perfil de referencia usa el JSON nativo de Vina/SVR del repositorio vecino. Si el predictor está instalado en otra ruta, guarde una copia local de ese JSON y apunte `screening.vina_config` a ella en [configs/protocols/reference.yaml](../configs/protocols/reference.yaml).
+
+Los pasos aislados sólo requieren las herramientas de su fila. Para preparar PDBQT desde un PDB, instale el comando de receptor de Meeko en `repurposing_full` o configure `tools.receptor_prepare`. [Documentación de Meeko](https://meeko.readthedocs.io/en/develop/rec_cli_options.html).
+
+## Tres pasos
+
+1. **Introduzca los datos.** Ponga los CSV en `input_csvs/` y el PDB en `receptors/`. Use un CSV con `SMILES` y, si dispone de ellos, IDs únicos en `molecule_id`. Filtros y screening aceptan también el encabezado `smiles`.
+2. **Edite el YAML correspondiente.** Use un `run_id` nuevo, apunte el campo de entrada al archivo real y seleccione `target` si la fila requiere una diana. Las rutas relativas parten del YAML que las contiene.
+3. **Ejecute el comando único**, sustituyendo el nombre por el de la fila elegida.
+
+```bash
+python run_pipeline.py --config configs/experiments/dyrk1a_screening.yaml
+```
+
+Añada `--dry-run` para ver el plan o `--preflight` para comprobar dependencias. Los ejemplos escriben bajo `runs/unified/<run_id>/`. El archivo `workflow.json` registra estados, comandos y huellas de entrada/salida.
+
+| Quiero hacer | YAML en `configs/experiments/` | Introducir y editar | Resultado bajo el run |
+| --- | --- | --- | --- |
+| Generar con PockLigGPT | `dyrk1a_generate.yaml` | Perfil `target` con pesos, condicionamiento y CSV de recompensas. Cambie `generation.total_molecules`. | `00_generation/generated_unique.csv` y linaje de generación |
+| Filtrar por propiedades | `physchem.yaml` | `inputs.molecules_csv` | `physchem/accepted.csv`, descartes y resumen |
+| Predecir Tox21 | `tox21.yaml` | `inputs.molecules_csv`. El checkpoint está incluido en MolecularFilters. | `tox21/accepted.csv` y descartes con `ToxProb_*` |
+| Sólo docking | `dyrk1a_docking.yaml` | `inputs.molecules_csv` y `target` | `dock/output/vina_results.csv` y poses |
+| Sólo SVR | `dyrk1a_svr.yaml` | `inputs.vina_results_csv` y sus PDBQT originales. Indique `inputs.poses_target` para un modelo registrado por diana. | `svr/svr_scores.csv`, manifiesto del predictor y logs |
+| Sólo Boltz-2 | `dyrk1a_boltz2.yaml` | `inputs.molecules_csv` y `target`. La plantilla se construye si se omite. | `boltz2/output/boltz_only_results.csv` y validación de plantilla |
+| Predecir ADMET-AI | `admet_ai.yaml` | `inputs.molecules_csv`. Para otra cabecera use `overrides.admet_ai.smiles_column`. | `admet_ai/<subdirectorio_nativo>/predictions.csv` |
+| Rehacer ranking | `dyrk1a_ranking.yaml` | `inputs.evaluation_csv`, un `final_results.csv` del screening | `rank/selected_candidates.csv` |
+| Buscar análogos | `enamine_analogues.yaml` | `inputs.molecules_csv` y los dos índices Enamine. Puede ajustar `overrides.commercial_search.top_k`. | `analog_search/fingerprint_comparison.csv` y `pipeline_input.csv` |
+| Screening completo | `dyrk1a_screening.yaml` | `inputs.molecules_csv`, `target` y perfil compatible de SVR/Boltz | `01_filtering/`, `02_original_evaluation/output/` y `final/candidates_for_chemist.csv` |
+| Campaña completa | `dyrk1a_discovery.yaml` | `target`, `generation.total_molecules` y ruta de `inputs.approval_csv`. Siga la pausa de abajo. | Candidatos para revisión, shortlist y linaje comercial |
+| Drug repurposing | `dyrk1a_repurposing.yaml` | `inputs.molecules_csv` con su biblioteca. Conserve `drugbank_id` si existe. | `final/candidates_for_chemist.csv` |
+| Reevaluar análogos | `dyrk1a_rescreen.yaml` | `inputs.commercial_pool_csv`, el `pipeline_input.csv` de la búsqueda, y `target` | `final/final_original_candidates.csv` con IDs comerciales |
+| Obtener shortlist desde aprobaciones existentes | `dyrk1a_approved_followup.yaml` | `inputs.source_experiment`, `inputs.approval_csv` y el mismo perfil científico del origen | `final/final_commercial_candidates.csv` y `final/final_commercial_lineage.csv` |
+
+### Nueva proteína
+
+Copie [new_target.example.yaml](../configs/targets/new_target.example.yaml) en `configs/targets/`. Añada el PDB y complete `id`, `chain`, `receptor_pdb`, `pocket.center` y `pocket.size` en Å. Apunte `target` del experimento a ese YAML. Si ya tiene un PDBQT de la misma estructura, declare `receptor_pdbqt`. El lanzador también lo busca junto al PDB y lo valida antes de reutilizarlo. Con un PDB apto y sin preparado, docking y screening llaman a Meeko. Boltz directo puede construir su plantilla desde el PDB y comprobar secuencia y contactos.
+
+Si la estructura tiene conformaciones alternativas, múltiples modelos, cofactores, enlaces explícitos o un bolsillo que abarca varias cadenas que requiera revisión, resuelva primero esas entradas y proporcione un receptor aprobado. El registro de PockLigGPT se exige sólo para generación. El screening con SVR requiere un modelo registrado para la nueva diana o un perfil cuyo responsable haya confirmado que el modelo es general. Si falta un modelo activo, el run se bloquea.
+
+### Pausa de la campaña
+
+El run escribe `final/candidates_for_chemist.csv` y queda en `awaiting_chemist_review`. Copie ese CSV a `inputs.approval_csv`, marque `approved=true` para las filas aceptadas y ejecute de nuevo:
+
+```bash
+python run_pipeline.py --config configs/experiments/dyrk1a_discovery.yaml --resume
+```
+
+Se verifican y reutilizan la generación y el screening inicial. La shortlist y el linaje quedan en `final/`. La disponibilidad que representa el catálogo es histórica. Confirme stock y condiciones con el proveedor antes de decidir una compra.
+
+### Cambiar un parámetro sin editar el perfil compartido
+
+Añada un bloque `overrides` al YAML de experimento. Ejemplo para una búsqueda comercial:
+
+```yaml
+overrides:
+  commercial_search:
+    top_k: 5
+```
+
+El perfil nativo aporta los valores iniciales, el perfil de protocolo aporta sus opciones y `overrides` prevalece en las claves admitidas. La infraestructura fija los recursos y `inputs`/`generation.total_molecules` pertenecen al experimento. El CLI rechaza claves desconocidas. Si cambia un experimento ya ejecutado, asigne otro `run_id`. Consulte el [contrato detallado](YAML_EXECUTION_PROPOSAL.md) para las claves admitidas, la compatibilidad con los YAML anteriores y las comprobaciones realizadas.

@@ -1,0 +1,30 @@
+{
+  "run_vina": true,
+  "num_processors": 60,
+  "vina_cpu_per_job": 1,
+  "exhaustiveness": 8,
+  "n_poses": 5,
+  "write_n_poses": 5,
+  "energy_range": 3.0,
+  "fallback_score": -1.0,
+  "timeout_seconds": 150,
+  "max_mw": 500.0,
+  "embed_seed": 42,
+  "vina_seed": 12345,
+  "affinity": {
+    "enabled": false
+  },
+  "boltz_vina_quantile": 0.25,
+  "boltz_num_gpus": 4,
+  "boltz_gpu_ids": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "boltz_min_gpu_memory_mb": 0,
+  "boltz_msa_mode": "empty",
+  "boltz_msa_cache_dir": "",
+  "boltz_msa_server_url": "https://api.colabfold.com",
+  "boltz_max_molecules": null
+}

@@ -19,6 +19,7 @@ from pipeline.config import (
     ConfigError,
     load_experiment_config,
     load_tools_config,
+    load_yaml,
     public_config,
 )
 from pipeline.execution import (
@@ -58,8 +59,8 @@ class PreflightError(RuntimeError):
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Deterministic drug-discovery workflow")
     parser.add_argument("--config", required=True, type=Path, help="Experiment YAML")
-    parser.add_argument("--tools-config", required=True, type=Path, help="Infrastructure YAML")
-    parser.add_argument("--runs-root", type=Path, default=Path("runs"))
+    parser.add_argument("--tools-config", type=Path, help="Infrastructure YAML for legacy experiments")
+    parser.add_argument("--runs-root", type=Path, help="Override the run output root")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Print the resolved workflow only")
     mode.add_argument("--preflight", action="store_true", help="Validate prerequisites only")
@@ -433,6 +434,7 @@ def _finalize(
 def run_workflow(
     experiment: dict[str, Any], tools: dict[str, Any], runs_root: Path,
     checked: dict[str, Any], resume: bool, allow_existing: bool = False,
+    commercial_placeholders: bool = True,
 ) -> Path:
     experiment_root = (runs_root / experiment["run_id"]).resolve()
     if experiment_root.exists() and not resume and not allow_existing:
@@ -478,11 +480,14 @@ def run_workflow(
         if accepted_count == 0:
             manifest.mark("02_original_evaluation", "skipped", "No molecules survived filtering")
             write_empty_candidates(final_original)
-            write_empty_candidates(final_commercial)
-            write_empty_lineage(final_lineage)
+            original_files = [final_original]
+            if commercial_placeholders:
+                write_empty_candidates(final_commercial)
+                write_empty_lineage(final_lineage)
+                original_files.extend((final_commercial, final_lineage))
             _finalize(
                 manifest, summary, experiment_root, "completed_empty",
-                [final_original, final_commercial, final_lineage],
+                original_files,
                 "No molecules survived initial filtering",
             )
             return experiment_root
@@ -506,11 +511,14 @@ def run_workflow(
         if not experiment["commercial_search"]["enabled"] or original_count == 0:
             reason = "Commercial search disabled" if not experiment["commercial_search"]["enabled"] else "No original candidates selected"
             manifest.mark("03_commercial_search", "skipped", reason)
-            write_empty_candidates(final_commercial)
-            write_empty_lineage(final_lineage)
+            original_files = [final_original]
+            if commercial_placeholders:
+                write_empty_candidates(final_commercial)
+                write_empty_lineage(final_lineage)
+                original_files.extend((final_commercial, final_lineage))
             _finalize(
                 manifest, summary, experiment_root, "completed",
-                [final_original, final_commercial, final_lineage], reason,
+                original_files, reason,
             )
             return experiment_root
 
@@ -815,9 +823,23 @@ def run_commercial_mode(
 def main() -> int:
     args = parse_args()
     try:
-        experiment = load_experiment_config(args.config.resolve())
+        source = args.config.resolve()
+        raw = load_yaml(source)
+        if "schema_version" in raw:
+            from pipeline.config_v2 import load_v2
+            from pipeline.workflow_v2 import execute
+            if args.tools_config:
+                raise ConfigError("Version 2 uses the infrastructure profile in --config")
+            config = load_v2(source, raw)
+            if args.runs_root:
+                config.experiment["output_root"] = str(args.runs_root.expanduser().resolve())
+            execute(config, dry_run=args.dry_run, preflight=args.preflight, resume=args.resume)
+            return 0
+        if not args.tools_config:
+            raise ConfigError("Legacy experiments require --tools-config")
+        experiment = load_experiment_config(source)
         tools = load_tools_config(args.tools_config.resolve())
-        runs_root = args.runs_root.expanduser().resolve()
+        runs_root = (args.runs_root or Path("runs")).expanduser().resolve()
         if args.dry_run:
             requested_cpus = int(
                 experiment["commercial_search"].get(
@@ -872,7 +894,7 @@ def main() -> int:
             result = run_workflow(experiment, tools, runs_root, checked, args.resume)
         print(f"Workflow completed: {result}")
         return 0
-    except (ConfigError, PreflightError, StageExecutionError, OutputValidationError, RuntimeError) as exc:
+    except (ValueError, KeyError, OSError, yaml.YAMLError, PreflightError, StageExecutionError, OutputValidationError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 

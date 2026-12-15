@@ -1,0 +1,10 @@
+# dyrk1a_repurposing.yaml
+schema_version: 2
+run_id: dyrk1a_repurposing
+output_root: ../../runs/unified
+infrastructure: ../infrastructure/local.yaml
+target: ../targets/dyrk1a.yaml
+protocol: ../protocols/reference.yaml
+steps: [screening]
+inputs:
+  molecules_csv: ../../input_csvs/drugbank_SMILES.csv

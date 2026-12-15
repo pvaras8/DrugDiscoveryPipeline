@@ -1,0 +1,48 @@
+generation:
+  inference_config: ../examples/dyrk1a_inference.yaml
+  seed: 42
+  strict_checkpoint_integrity: false
+  checkpoint_selection:
+    strategy: best_per_window
+    num_checkpoints: 5
+  allocation:
+    strategy: reward_weighted
+    reward_exponent: 2.0
+molecular_filters:
+  native_config: ../examples/03_filters_tox21.yaml
+  physchem_switches:
+    docking: false
+    toxicity: false
+    chemist: false
+  tox21_switches:
+    duplicates: false
+    docking: false
+    logp: false
+    qed: false
+    sas: false
+    mw: false
+    hbd: false
+    hba: false
+    rotatable_bonds: false
+    tpsa: false
+    chemist: false
+docking:
+  native_config: ../examples/docking_only.vina.json
+screening:
+  vina_config: ../../../drug-repurposing/config/vina.json
+  run_boltz: true
+  svr_targets: [dyrk1a_6eif]
+boltz:
+  msa_mode: empty
+  max_molecules: null
+admet_ai:
+  smiles_column: SMILES
+  batch_size: 64
+ranking:
+  method: existing_boltz_protocol
+commercial_search:
+  providers: [enamine]
+  mode: topk
+  threshold: 0.5
+  top_k: 20
+  chunk_size: 100000

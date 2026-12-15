@@ -1,0 +1,17 @@
+id: dyrk1a_6eif
+chain: A
+receptor_pdbqt: ../../../drug-repurposing/pdbs/6eif_receptor_prepared.pdbqt
+receptor_pdb: null
+pocket:
+  center: [7.80, 17.01, -47.09]
+  size: [20, 20, 20]
+boltz:
+  template: ../examples/boltz_only_6eif.yaml
+  msa_path: null
+pockliggpt:
+  compatible_target: dyrk1a_6eif
+  pocket_str_path: ../../../PockLigGPT_official/conditioning/pocket_str_dyrk1a.txt
+  pocket_emb_path: ../../../PockLigGPT_official/conditioning/pocket_dyrk1a.npy
+  base_checkpoint: ../../../PockLigGPT_official/checkpoints/ckpt_zink_chembl_cross_sequence_add.pt
+  reward_metadata: ../../input_csvs/dyrk1a_checkpoint_rewards.csv
+  checkpoint_dir: null

@@ -1,0 +1,44 @@
+execution:
+  conda_executable: conda
+tools:
+  pockliggpt_generate:
+    repository: ../../../PockLigGPT_official
+    environment: pockliggpt
+    entrypoint: scripts/generate_multi_checkpoint.py
+  molecular_filters:
+    repository: ../../../MolecularFilters
+    environment: molecular_filters
+    entrypoint: run_filters.py
+  drug_repurposing:
+    repository: ../../../drug-repurposing
+    environment: repurposing_full
+    entrypoint: run_docking.py
+  receptor_prepare:
+    repository: ../../../drug-repurposing
+    environment: repurposing_full
+    entrypoint: mk_prepare_receptor.py
+    entrypoint_kind: command
+  boltz2:
+    repository: ../../../drug-repurposing
+    environment: boltz2
+    entrypoint: run_boltz_only.py
+  admet_ai:
+    repository: ../../../admet_ai_custom
+    environment: admet_ai
+    entrypoint: predict_csv.py
+  commercial_search:
+    repository: ../../../CommercialAnalogSearch
+    environment: commercial_search
+    entrypoint: commercial-search
+paths:
+  commercial_index_root: ../../../CommercialAnalogSearch/indices
+  commercial_local_cache: ../../runs/cache/commercial
+  boltz_msa_cache: ../../runs/cache/msa
+resources:
+  commercial_cpus: 1
+  pockliggpt_device: auto
+  vina_processes: 60
+  vina_cpu_per_job: 1
+  boltz_num_gpus: 4
+  boltz_gpu_ids: [0, 1, 2, 3]
+  boltz_min_gpu_memory_mb: 0

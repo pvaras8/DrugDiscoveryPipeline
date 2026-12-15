@@ -24,6 +24,7 @@ input_csvs/*
 receptors/*
 !receptors/.gitkeep
 *.csv
+!configs/examples/dyrk1a_smoke.csv
 *.tsv
 *.sdf
 *.smi
@@ -62,3 +63,15 @@ secrets*
 configs/tools_local.yaml
 configs/*.local.yaml
 configs/*private*.yaml
+
+# Local configuration, credentials and generated artifacts
+*.local.yaml
+*.local.yml
+/checkpoints/
+/cache/
+/.cache/
+*.local.json
+commercial_cache/
+boltz_msa_cache/
+*.safetensors
+*.7z

@@ -1,0 +1,35 @@
+execution:
+  mechanism: conda_run  # Campo informativo; la presencia de executable determina la invocación directa.
+  conda_executable: conda  # Nombre en PATH o ruta al binario Conda.
+tools:
+  pockliggpt_generate:
+    repository: ../../../PockLigGPT_official  # Directorio de trabajo del proceso.
+    environment: pockliggpt  # Cambiar al nombre del entorno instalado.
+    entrypoint: scripts/generate_multi_checkpoint.py  # Script relativo al repositorio.
+    environment_variables: {}  # Variables adicionales del proceso; requiere paquete instalado editable.
+  pockliggpt_train:
+    repository: ../../../PockLigGPT_official  # Directorio de trabajo del entrenamiento opcional.
+    environment: pockliggpt  # En HPC puede llamarse pockliggpt_vina.
+    entrypoint: scripts/run_rl_pipeline.py  # Wrapper nativo PPO.
+    environment_variables: {}  # Variables adicionales del proceso.
+  molecular_filters:
+    repository: ../../../MolecularFilters  # Directorio de trabajo de filtros.
+    environment: molecular_filters  # Entorno con RDKit, Chemprop y clasificador.
+    entrypoint: run_filters.py  # CLI independiente CSV a CSV.
+    environment_variables: {}  # Variables adicionales del proceso.
+  drug_repurposing:
+    repository: ../../../drug-repurposing  # Directorio de trabajo del screening.
+    environment: repurposing_full  # Entorno con Vina/Meeko/RDKit.
+    entrypoint: run_docking.py  # CLI nativo del protocolo.
+    environment_variables: {}  # Variables adicionales del proceso.
+  commercial_search:
+    repository: ../../../CommercialAnalogSearch  # Directorio de trabajo del buscador.
+    environment: commercial_search  # Entorno con la CLI instalada.
+    entrypoint: commercial-search  # Nombre de la CLI en PATH dentro del entorno.
+    environment_variables: {}  # Variables adicionales del proceso.
+paths:
+  commercial_index_root: ${COMMERCIAL_INDEX_ROOT}  # Ruta absoluta a índices Morgan y RDKit, ya construidos.
+  commercial_local_cache: /tmp/${USER}/commercial-search-cache  # Caché opcional del índice.
+  boltz_msa_cache: /tmp/${USER}/boltz-msa-cache  # Caché obligatoria para modo auto en el orquestador.
+resources:
+  commercial_cpus: 1  # CPU por defecto si el experimento no configura cpus.

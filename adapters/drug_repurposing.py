@@ -33,6 +33,8 @@ def command(
             "--boltz-conda-env", str(evaluation.get("boltz_environment", "boltz2")),
             "--boltz-msa-mode", str(evaluation.get("boltz_msa_mode", "auto")),
         ])
+        if evaluation.get("boltz_python_executable"):
+            arguments.extend(["--boltz-python-executable", str(evaluation["boltz_python_executable"])])
         msa_cache = tools.get("paths", {}).get("boltz_msa_cache")
         if msa_cache:
             arguments.extend(["--boltz-msa-cache-dir", str(Path(msa_cache).resolve())])

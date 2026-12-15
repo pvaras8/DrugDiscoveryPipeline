@@ -1,0 +1,9 @@
+# enamine_analogues.yaml
+schema_version: 2
+run_id: enamine_analogues
+output_root: ../../runs/unified
+infrastructure: ../infrastructure/local.yaml
+protocol: ../protocols/reference.yaml
+steps: [analog_search]
+inputs:
+  molecules_csv: ../examples/dyrk1a_smoke.csv
