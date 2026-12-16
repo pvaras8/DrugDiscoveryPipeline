@@ -62,3 +62,9 @@ overrides:
 ```
 
 El perfil nativo aporta los valores iniciales, el perfil de protocolo aporta sus opciones y `overrides` prevalece en las claves admitidas. La infraestructura fija los recursos y `inputs`/`generation.total_molecules` pertenecen al experimento. El CLI rechaza claves desconocidas. Si cambia un experimento ya ejecutado, asigne otro `run_id`. Consulte el [contrato detallado](YAML_EXECUTION_PROPOSAL.md) para las claves admitidas, la compatibilidad con los YAML anteriores y las comprobaciones realizadas.
+
+### Bloqueo de ejecuciones en Lustre y NFS
+
+Todas las ejecuciones de un mismo `run_id` deben usar la misma versión del lanzador y la misma ruta de resultados compartida. Antes de actualizar desde la versión que usaba `flock`, termine los trabajos de esa versión en todos los nodos. El lanzador actual usa la creación atómica de `.workflow.lock.d` en la carpeta del run. Lustre puede montar clientes con `flock` local o desactivado. [Opciones de montaje de Lustre](https://wiki.lustre.org/Mounting_a_Lustre_File_System_on_Client_Nodes).
+
+Si un trabajo terminó abruptamente, consulte `.workflow.lock.d/owner.json` para ver el PID, el nodo y la fecha UTC. Verifique en el nodo o en el gestor de colas que el trabajo y sus procesos hijos terminaron. Mueva entonces el directorio de bloqueo a un nombre de diagnóstico **fuera de la carpeta del run** y vuelva a invocar el comando con `--resume`. La antigüedad del bloqueo no basta para decidir que el trabajo terminó. Si el directorio carece de metadatos, confirme con el gestor de colas qué trabajos podían escribir allí antes de retirarlo. Si el fallo ocurrió antes de crear `workflow.json`, vuelva a lanzar el comando inicial.

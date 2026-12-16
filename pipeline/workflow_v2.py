@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import csv
 from dataclasses import dataclass, replace
 import json
@@ -16,6 +15,7 @@ from pipeline.config import ConfigError, load_yaml
 from pipeline.config_v2 import ExperimentV2, FILTER_SWITCHES, merge, require
 from pipeline.execution import Executor, StageExecutionError, environment_available, make_spec, python_entrypoint
 from pipeline.manifest import RunManifest, git_identity, sha256_file, stable_hash, verify_outputs
+from pipeline.run_lock import LOCK_DIRECTORY, run_lock, resume_identity
 from pipeline.reporting import copy_csv, require_columns, row_count, write_empty_candidates, write_empty_lineage
 
 MOLECULES = {"physchem", "tox21", "dock", "boltz2", "admet_ai", "analog_search", "screening"}
@@ -709,20 +709,6 @@ def scientific_files(exp: dict) -> dict:
     )}
 
 
-@contextmanager
-def run_lock(root: Path):
-    root.mkdir(parents=True, exist_ok=True)
-    lock = root / ".workflow.lock"
-    lock.touch(exist_ok=True)
-    import fcntl
-    with lock.open() as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise ConfigError(f"Experiment is already running: {root}") from exc
-        yield
-
-
 def execute(config: ExperimentV2, *, dry_run: bool, preflight: bool, resume: bool) -> None:
     from pipeline.manifest import atomic_json
 
@@ -782,10 +768,13 @@ def execute(config: ExperimentV2, *, dry_run: bool, preflight: bool, resume: boo
                 "implementation": artifact_hashes(implementation)}
     with run_lock(root):
         if not resume and not (root / "workflow.json").is_file() and any(
-            path.name != ".workflow.lock" for path in root.iterdir()
+            path.name not in {".workflow.lock", LOCK_DIRECTORY} for path in root.iterdir()
         ):
             raise ConfigError(f"Existing output directory is not a v2 experiment: {root}")
-        manifest = RunManifest(root / "workflow.json", identity, resume)
+        manifest_path = root / "workflow.json"
+        if resume and manifest_path.is_file():
+            identity = resume_identity(manifest_path, identity, Path(__file__).resolve())
+        manifest = RunManifest(manifest_path, identity, resume)
         if not resume:
             atomic_json(effective / "workflow_identity.json", identity)
         assets = None
