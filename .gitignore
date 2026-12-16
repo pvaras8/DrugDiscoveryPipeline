@@ -75,3 +75,10 @@ commercial_cache/
 boltz_msa_cache/
 *.safetensors
 *.7z
+
+# Local analysis and scheduler output
+/.ruff_cache/
+/.mypy_cache/
+/.coverage
+/htmlcov/
+slurm-*.out

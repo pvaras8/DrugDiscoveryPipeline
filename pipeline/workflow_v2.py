@@ -13,8 +13,9 @@ import yaml
 from adapters import commercial_search, drug_repurposing, molecular_filters, pockliggpt, standalone
 from pipeline.config import ConfigError, load_yaml
 from pipeline.config_v2 import ExperimentV2, FILTER_SWITCHES, merge, require
-from pipeline.execution import Executor, StageExecutionError, environment_available, make_spec, python_entrypoint
+from pipeline.execution import Executor, StageExecutionError, check_imports, environment_available, make_spec, python_entrypoint
 from pipeline.manifest import RunManifest, git_identity, sha256_file, stable_hash, verify_outputs
+from pipeline.retry import archive_attempt, check_retry_order, upgrade_retry_identity, validate_retry_identity
 from pipeline.run_lock import LOCK_DIRECTORY, run_lock, resume_identity
 from pipeline.reporting import copy_csv, require_columns, row_count, write_empty_candidates, write_empty_lineage
 
@@ -547,7 +548,7 @@ def dry_settings(config: ExperimentV2, stage: Step) -> dict:
     return {"search": search}
 
 
-def prepare_settings(config: ExperimentV2, stage: Step) -> tuple[dict, dict[str, dict], list[Path]]:
+def prepare_settings(config: ExperimentV2, stage: Step, *, import_checks: bool = False) -> tuple[dict, dict[str, dict], list[Path]]:
     name = stage.name
     identities = {
         tool: probe(config, tool, bridge=(name in {"rank", "svr"})) for tool in stage.dependencies
@@ -580,6 +581,10 @@ def prepare_settings(config: ExperimentV2, stage: Step) -> tuple[dict, dict[str,
         file_at(stage.source / "final/candidates_for_chemist.csv", "source review candidates")
         files.extend((stage.source / "experiment.yaml", stage.source / "final/candidates_for_chemist.csv"))
         files.append(file_at(config.experiment["inputs"]["approval_csv"], "approval CSV"))
+    if import_checks:
+        for tool in stage.dependencies:
+            check_imports(config.tools, tool, stage=name,
+                          toxicity=bool(settings.get("filters", {}).get("filters", {}).get("toxicity")))
     return settings, identities, files
 
 
@@ -646,7 +651,7 @@ def native_artifacts(root: Path) -> list[Path]:
 
 
 def perform(config: ExperimentV2, stage: Step, assets: dict, effective: Path, settings: dict,
-            tools: dict) -> list[Path]:
+            tools: dict, *, retry_failed: bool = False) -> list[Path]:
     import run_pipeline as legacy
 
     root, name = config.root, stage.name
@@ -675,7 +680,8 @@ def perform(config: ExperimentV2, stage: Step, assets: dict, effective: Path, se
             else:
                 # The native pathway still verifies file content and pocket/evaluation fields.
                 require_columns(candidates, [{"molecule_id"}])
-            legacy.run_commercial_mode(exp, config.tools, root, checked, (tmp / "manifest.json").is_file())
+            legacy.run_commercial_mode(exp, config.tools, root, checked, (tmp / "manifest.json").is_file(),
+                                       retry_failed=retry_failed)
             for output in results:
                 copy_csv(tmp / "final" / output.name, output)
             results.extend(native_artifacts(tmp))
@@ -686,7 +692,7 @@ def perform(config: ExperimentV2, stage: Step, assets: dict, effective: Path, se
             native_resume = (root / "manifest.json").is_file()
             legacy.run_workflow(
                 exp, config.tools, root.parent, checked, native_resume,
-                allow_existing=True, commercial_placeholders=False,
+                allow_existing=True, commercial_placeholders=False, retry_failed=retry_failed,
             )
             generated = root / "00_generation/generation_lineage.csv"
             legacy._mark_chemist_boundary(root, generated if generated.is_file() else None)
@@ -709,7 +715,7 @@ def scientific_files(exp: dict) -> dict:
     )}
 
 
-def execute(config: ExperimentV2, *, dry_run: bool, preflight: bool, resume: bool) -> None:
+def execute(config: ExperimentV2, *, dry_run: bool, preflight: bool, resume: bool, retry_failed: bool = False) -> None:
     from pipeline.manifest import atomic_json
 
     stages = plan(config)
@@ -751,7 +757,7 @@ def execute(config: ExperimentV2, *, dry_run: bool, preflight: bool, resume: boo
     if preflight:
         runnable = [stage for stage in stages if not (stage.name == "commercial_followup" and stage.internal_source)]
         for stage in runnable:
-            prepare_settings(config, stage)
+            prepare_settings(config, stage, import_checks=True)
         with tempfile.TemporaryDirectory(prefix="drug-discovery-preflight-") as directory:
             prepare_target(config, runnable, Path(directory), preflight=True)
         status = "preflight_ok"
@@ -774,7 +780,12 @@ def execute(config: ExperimentV2, *, dry_run: bool, preflight: bool, resume: boo
         manifest_path = root / "workflow.json"
         if resume and manifest_path.is_file():
             identity = resume_identity(manifest_path, identity, Path(__file__).resolve())
+            identity = upgrade_retry_identity(manifest_path, identity, repository)
+            if retry_failed:
+                validate_retry_identity(manifest_path, identity)
         manifest = RunManifest(manifest_path, identity, resume)
+        if retry_failed:
+            check_retry_order(stages, manifest.data["stages"])
         if not resume:
             atomic_json(effective / "workflow_identity.json", identity)
         assets = None
@@ -852,27 +863,52 @@ def execute(config: ExperimentV2, *, dry_run: bool, preflight: bool, resume: boo
             fingerprints = artifact_hashes(files, metadata=metadata)
             signature = stable_hash({"settings": settings, "tools": tools, "inputs": fingerprints})
             if record and record.get("signature") != signature:
-                raise ConfigError(f"Inputs changed for incomplete stage {stage.name}; use a new run_id")
-            if record and stage.name not in COMPOUND:
+                if record.get("input_fingerprints") != fingerprints:
+                    raise ConfigError(f"Inputs changed for incomplete stage {stage.name}; use a new run_id")
+                if record.get("tools") != tools:
+                    raise ConfigError(f"Tool version changed for incomplete stage {stage.name}; use a new run_id")
+                raise ConfigError(f"Effective configuration changed for incomplete stage {stage.name}; use a new run_id")
+            if record and stage.name not in COMPOUND and not retry_failed:
                 raise ConfigError(f"Incomplete stage {stage.name}; use a new run_id to preserve artifacts")
             write_effective(effective, stage, settings)
             stage = normalize_molecule_csv(stage, effective)
             specs = list(commands(config, stage, assets or {}, effective, settings))
+            history = record.get("attempt_history", [])
+            if record and retry_failed:
+                if record.get("status") not in {"failed", "interrupted", "running"}:
+                    raise ConfigError(f"Stage {stage.name} is not eligible for retry")
+                paths = list(stage.outputs) if stage.name in COMPOUND else [root / (
+                    "00_generation" if stage.name == "generate" else stage.name
+                ), *(spec.log_path for spec in specs)]
+                native = root / stage.name if stage.name in {"dock", "boltz2"} else None
+                if stage.name in COMPOUND:
+                    native_manifest = (root / stage.name if stage.name == "commercial_followup" else root) / "manifest.json"
+                    if native_manifest.is_file():
+                        paths = [path for path in paths if path.is_file()]
+                history = [*history, archive_attempt(root, stage.name, record, paths, native_run=native)]
             manifest.data["stages"][stage.name] = {
                 "status": "running", "signature": signature, "input_fingerprints": fingerprints,
+                "attempts": len(history) + 1, "attempt_history": history,
+                "orchestrator": git_identity(repository),
                 "commands": [{"argv": spec.argv, "cwd": str(spec.cwd), "environment": spec.environment,
                               "log": str(spec.log_path)} for spec in specs], "tools": tools,
             }
             manifest.save()
             try:
-                outputs = perform(config, stage, assets or {}, effective, settings, tools)
+                outputs = perform(config, stage, assets or {}, effective, settings, tools, retry_failed=retry_failed)
                 if stage.name in {"screening", "rescreen"}:
                     current = compound_config(config, assets, stage, effective, {})
                     manifest.data["stages"][stage.name]["scientific"] = scientific_files(current)
                 manifest.finish(stage.name, outputs)
                 if stage.name == "commercial_followup" and stage.internal_source:
                     manifest.mark("review", "completed", "Approval consumed by commercial_followup")
-            except (Exception, KeyboardInterrupt) as exc:
+            except KeyboardInterrupt:
+                manifest.fail(stage.name, "Interrupted by user")
+                manifest.data["stages"][stage.name]["status"] = "interrupted"
+                manifest.data["status"] = "interrupted"
+                manifest.save()
+                raise
+            except Exception as exc:
                 manifest.fail(stage.name, str(exc))
                 raise
         manifest.data["status"] = final_status

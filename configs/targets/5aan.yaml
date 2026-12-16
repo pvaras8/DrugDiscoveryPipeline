@@ -1,0 +1,22 @@
+id: ncs1_5aan
+chain: A
+
+receptor_pdb: null
+receptor_pdbqt: ../../../PockLigGPT_official/pdbqts/5AAN_receptor_prepared.pdbqt
+
+pocket:
+  center: [-6.574, -11.344, 19.492]
+  size: [20, 20, 20]
+
+boltz:
+  template: ../../../drug-repurposing/examples/5AAN_affinity_corrected.yaml
+  msa_path: null
+
+pockliggpt:
+  compatible_target: ncs1_5aan
+  pocket_str_path: ../../../PockLigGPT_official/conditioning/pocket_str_ncs1_h10_leu89.txt
+  pocket_emb_path: ../../input_csvs/5aan_pocket_embedding.npy
+  base_checkpoint: ../../../PockLigGPT_official/checkpoints/ckpt_zink_chembl_cross_sequence_add.pt
+  # Provision these artifacts locally for generation.
+  reward_metadata: ../../input_csvs/5aan_checkpoint_rewards.csv
+  checkpoint_dir: null

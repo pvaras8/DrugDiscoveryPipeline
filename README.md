@@ -5,7 +5,7 @@ DrugDiscoveryPipeline coordina generación molecular, filtros, docking, SVR, Bol
 ## Empezar con V2
 
 1. Configure los repositorios, entornos y recursos en [configs/infrastructure/local.yaml](configs/infrastructure/local.yaml).
-2. Elija uno de los 14 archivos de [configs/experiments/](configs/experiments/) y cambie sus entradas, ID y diana. Los perfiles de proteína se guardan en [configs/targets/](configs/targets/) y los protocolos reproducibles en [configs/protocols/](configs/protocols/).
+2. Elija uno de los 15 archivos de [configs/experiments/](configs/experiments/) y cambie sus entradas, ID y diana. Los perfiles de proteína se guardan en [configs/targets/](configs/targets/) y los protocolos reproducibles en [configs/protocols/](configs/protocols/).
 3. Desde la raíz del repositorio, use el entorno del orquestador y ejecute el YAML.
 
 ```bash
@@ -24,4 +24,4 @@ El `--dry-run` muestra los comandos. El `--preflight` comprueba los requisitos d
 - [Compatibilidad con YAML anteriores](docs/LEGACY_EXECUTION.md)
 - [Auditoría de consolidación y propuesta de commits](docs/WORKSPACE_RELEASE.md)
 
-Los experimentos antiguos siguen usando `--config` y `--tools-config`. La revisión de disponibilidad y la compra se realizan con el proveedor fuera del pipeline.
+Los perfiles nativos viven en [configs/native/](configs/native/) y los YAML anteriores en [configs/legacy/](configs/legacy/), con enlaces desde sus rutas históricas. Los experimentos antiguos siguen usando `--config` y `--tools-config`. La revisión de disponibilidad y la compra se realizan con el proveedor fuera del pipeline.

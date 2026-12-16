@@ -1,0 +1,26 @@
+# Generación aislada. El preflight aún comprueba Vina; el perfil JSON sólo evita exigir SVR externo.
+run_id: 02_generation  # Identificador único de la salida.
+start_from: generate  # Modo que selecciona la ruta de ejecución.
+# El receptor preparado de DYRK1A se distribuye en el repositorio vecino.
+receptor_pdbqt: ../../../../drug-repurposing/pdbs/6eif_receptor_prepared.pdbqt
+pocket:
+  center: [7.80, 17.01, -47.09]  # Å; centro validado por el mapa de contactos Boltz 6EIF.
+  size: [20, 20, 20]  # Å; caja positiva, default del CLI nativo. Verifique la caja de su protocolo.
+vina_config: ../../native/vina/docking_only.vina.json  # Perfil para preflight; no se ejecuta docking.
+evaluation:
+  run_boltz: false  # Evita la comprobación de entorno Boltz para este caso.
+generation:
+  inference_config: ../../native/pockliggpt/dyrk1a_inference.yaml  # YAML nativo de PockLigGPT.
+  pocket_str_path: ../../../../PockLigGPT_official/conditioning/pocket_str_dyrk1a.txt  # Secuencia del bolsillo.
+  pocket_emb_path: ../../../../PockLigGPT_official/conditioning/pocket_dyrk1a.npy  # Embedding del mismo bolsillo.
+  reward_metadata: ${DYRK1A_REWARD_METADATA}  # CSV externo verificado, con epoch,reward,checkpoint_path.
+  total_molecules: 10000  # Presupuesto solicitado antes de deduplicar; reducir para una prueba.
+  seed: 42  # Cambia la secuencia pseudoaleatoria.
+  device: auto  # auto, cpu o un dispositivo CUDA como cuda:0.
+  stop_after: generation  # generation para exportar SMILES; chemist_review incluye screening.
+  checkpoint_selection:
+    strategy: best_per_window  # best_per_window, best_only o explicit_epochs (requiere lista de épocas).
+    num_checkpoints: 5  # Número objetivo de ventanas; depende de los checkpoints disponibles.
+  allocation:
+    strategy: reward_weighted  # reward_weighted exige rewards positivos; uniform distribuye por igual.
+    reward_exponent: 2.0  # Ponderación de rewards; mayor valor favorece los checkpoints de mayor recompensa.

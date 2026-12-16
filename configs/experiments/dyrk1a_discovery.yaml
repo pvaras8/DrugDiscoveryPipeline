@@ -2,7 +2,7 @@
 schema_version: 2
 run_id: dyrk1a_discovery
 output_root: ../../runs/unified
-infrastructure: ../infrastructure/lovelace.local.yaml
+infrastructure: ../infrastructure/local.yaml
 target: ../targets/dyrk1a.yaml
 protocol: ../protocols/reference.yaml
 steps: [generate, screening, commercial_followup]

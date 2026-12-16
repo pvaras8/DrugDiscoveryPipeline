@@ -6,7 +6,7 @@ pocket:
   center: [7.80, 17.01, -47.09]
   size: [20, 20, 20]
 boltz:
-  template: ../examples/boltz_only_6eif.yaml
+  template: ../native/boltz/boltz_only_6eif.yaml
   msa_path: null
 pockliggpt:
   compatible_target: dyrk1a_6eif

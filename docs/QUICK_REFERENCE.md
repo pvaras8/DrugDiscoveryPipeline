@@ -2,7 +2,7 @@
 
 ## Antes del primer experimento
 
-Trabaje desde la raíz de `DrugDiscoveryPipeline` con el entorno `drug_discovery_pipeline` activo. Copie [configs/infrastructure/local.yaml](../configs/infrastructure/local.yaml) a un perfil como `workstation.local.yaml` y configure repositorios, Conda o ejecutables, recursos y cachés. Apunte `infrastructure` del experimento a esa copia. El sufijo `.local.yaml` mantiene la configuración de máquina fuera de Git. El perfil de referencia usa el JSON nativo de Vina/SVR del repositorio vecino. Si el predictor está instalado en otra ruta, guarde una copia local de ese JSON y apunte `screening.vina_config` a ella en [configs/protocols/reference.yaml](../configs/protocols/reference.yaml).
+Trabaje desde la raíz de `DrugDiscoveryPipeline` con el entorno `drug_discovery_pipeline` activo. Copie [configs/infrastructure/local.yaml](../configs/infrastructure/local.yaml) a un perfil como `workstation.local.yaml` y configure repositorios, Conda o ejecutables, recursos y cachés. Seleccione esa copia con `--infrastructure`. El sufijo `.local.yaml` mantiene la configuración de máquina fuera de Git. El perfil de referencia usa el JSON nativo de Vina/SVR del repositorio vecino. Si el predictor está instalado en otra ruta, guarde una copia local de ese JSON y apunte `screening.vina_config` a ella en [configs/protocols/reference.yaml](../configs/protocols/reference.yaml).
 
 Los pasos aislados sólo requieren las herramientas de su fila. Para preparar PDBQT desde un PDB, instale el comando de receptor de Meeko en `repurposing_full` o configure `tools.receptor_prepare`. [Documentación de Meeko](https://meeko.readthedocs.io/en/develop/rec_cli_options.html).
 
@@ -68,3 +68,44 @@ El perfil nativo aporta los valores iniciales, el perfil de protocolo aporta sus
 Todas las ejecuciones de un mismo `run_id` deben usar la misma versión del lanzador y la misma ruta de resultados compartida. Antes de actualizar desde la versión que usaba `flock`, termine los trabajos de esa versión en todos los nodos. El lanzador actual usa la creación atómica de `.workflow.lock.d` en la carpeta del run. Lustre puede montar clientes con `flock` local o desactivado. [Opciones de montaje de Lustre](https://wiki.lustre.org/Mounting_a_Lustre_File_System_on_Client_Nodes).
 
 Si un trabajo terminó abruptamente, consulte `.workflow.lock.d/owner.json` para ver el PID, el nodo y la fecha UTC. Verifique en el nodo o en el gestor de colas que el trabajo y sus procesos hijos terminaron. Mueva entonces el directorio de bloqueo a un nombre de diagnóstico **fuera de la carpeta del run** y vuelva a invocar el comando con `--resume`. La antigüedad del bloqueo no basta para decidir que el trabajo terminó. Si el directorio carece de metadatos, confirme con el gestor de colas qué trabajos podían escribir allí antes de retirarlo. Si el fallo ocurrió antes de crear `workflow.json`, vuelva a lanzar el comando inicial.
+
+### Planificación, comprobación y recuperación
+
+| Opción | Uso |
+| --- | --- |
+| `--dry-run` | Imprime el plan sin lanzar las herramientas científicas. |
+| `--preflight` | Verifica recursos e imports ligeros de las etapas solicitadas, en el entorno de cada hijo. |
+| `--resume` | Reutiliza salidas verificadas con las reglas de reanudación existentes. |
+| `--resume --retry-failed` | En V2, archiva un intento incompleto y reintenta tras comprobar su identidad y entradas. |
+
+En LOVELACE, para recuperar una generación cuyo manifiesto usa el perfil privado, mantenga el YAML y el `run_id` efectivos del run. Ejemplo con el experimento distribuido:
+
+```bash
+python run_pipeline.py --config configs/experiments/5aan_generate.yaml \
+  --infrastructure configs/infrastructure/lovelace.local.yaml --preflight
+python run_pipeline.py --config configs/experiments/5aan_generate.yaml \
+  --infrastructure configs/infrastructure/lovelace.local.yaml --resume --retry-failed
+```
+
+Los logs y artefactos parciales retirados quedan en `attempts/<stage>/`. Lea `workflow.json` para ver el número de intentos y los errores. Los pasos con recuperación nativa conservan los checkpoints compatibles y los artefactos intermedios que éstos necesitan. Una salida completada que no supera la comprobación de integridad, un cambio de entradas o un cambio científico requieren otro `run_id` o restaurar los archivos originales verificados.
+
+### Conservar la configuración de LOVELACE
+
+Los ejemplos versionables usan `configs/infrastructure/local.yaml`. Desde la raíz del repositorio en LOVELACE, seleccione el perfil privado mediante `--infrastructure`. Use la misma opción en el lanzamiento inicial y en `--resume`.
+
+```bash
+python run_pipeline.py --config configs/experiments/dyrk1a_screening.yaml \
+  --infrastructure configs/infrastructure/lovelace.local.yaml --dry-run
+python run_pipeline.py --config configs/experiments/dyrk1a_screening.yaml \
+  --infrastructure configs/infrastructure/lovelace.local.yaml --preflight
+python run_pipeline.py --config configs/experiments/dyrk1a_screening.yaml \
+  --infrastructure configs/infrastructure/lovelace.local.yaml
+python run_pipeline.py --config configs/experiments/dyrk1a_screening.yaml \
+  --infrastructure configs/infrastructure/lovelace.local.yaml --resume
+```
+
+La ruta de la CLI parte del directorio actual. Las rutas internas del perfil parten del propio YAML. El perfil efectivo queda registrado en el manifiesto. Si cambia su ruta resuelta o su configuración efectiva, `--resume` bloquea la reanudación.
+
+La copia local de generación 5AAN está en `configs/private/5aan_generate.local.yaml` y usa `configs/targets/5aan.local.yaml`. El ejemplo público espera un embedding y un CSV de recompensas aprovisionados en `input_csvs/`. Para reanudar un run anterior, use las rutas efectivas y la revisión que registra su manifiesto.
+
+Los enlaces históricos permiten seguir invocando los YAML antiguos. Para reanudar resultados previos, use el checkout y la configuración efectiva registrados por el run. Los manifiestos pueden distinguir cambios de rutas absolutas aunque el contenido científico sea idéntico.

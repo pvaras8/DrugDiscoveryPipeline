@@ -125,7 +125,7 @@ pocket:
   center: [7.80, 17.01, -47.09]
   size: [20, 20, 20]
 boltz:
-  template: ../examples/boltz_only_6eif.yaml
+  template: ../native/boltz/boltz_only_6eif.yaml
   msa_path: null
 pockliggpt:
   compatible_target: dyrk1a_6eif
@@ -142,7 +142,7 @@ La secuencia y la cadena para Boltz directo ya están en la plantilla. El screen
 
 ```yaml
 generation:
-  inference_config: ../examples/dyrk1a_inference.yaml
+  inference_config: ../native/pockliggpt/dyrk1a_inference.yaml
   seed: 42
   strict_checkpoint_integrity: false
   checkpoint_selection:
@@ -152,7 +152,7 @@ generation:
     strategy: reward_weighted
     reward_exponent: 2.0
 molecular_filters:
-  native_config: ../examples/03_filters_tox21.yaml
+  native_config: ../native/molecular_filters/03_filters_tox21.yaml
   physchem_switches:
     docking: false
     toxicity: false
@@ -170,7 +170,7 @@ molecular_filters:
     tpsa: false
     chemist: false
 docking:
-  native_config: ../examples/docking_only.vina.json
+  native_config: ../native/vina/docking_only.vina.json
 screening:
   vina_config: ../../../drug-repurposing/config/vina.json
   run_boltz: true

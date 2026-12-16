@@ -147,7 +147,7 @@ Con `affinity.enabled: true`, configure `affinity.script` y `project_dir` y espe
 
 `affinity.conda_env` vacío usa el Python indicado. `activation: conda_run` admite también `source_activate`. `conda_bin` por defecto es `conda`, `obabel_bin` es `obabel` y `obabel_conda_env` hereda el entorno del predictor si se omite. `num_workers` hereda el número de procesos Vina cuando lo llama el protocolo y `internal_threads` vale 1. `score_column: predicted_affinity_kcal_mol` elige la columna, y `selection: min` admite `min`, `max`, `first` sobre predicciones del mismo ligando. El perfil contiene `fallback_to_vina: false`; este campo no habilita sustitución de scores en el flujo actual.
 
-**Boltz-only.** La [plantilla comentada](../configs/examples/boltz_only_6eif.yaml) utiliza `version: 1`, `sequences` con proteína y ligando en segunda posición, `constraints[].pocket` con `binder` y `contacts` y `properties[].affinity.binder`. Los IDs deben coincidir entre entidades y referencias. `protein.id`, `protein.sequence` y `ligand.id` son necesarios para la validación del wrapper. `ligand.smiles` se sustituye para cada fila y `protein.msa` se establece según el flag. La plantilla usa el `max_distance` que figura en el archivo si está presente. El lanzador exige `--input-csv`, `--template`, `--run-id` y `--msa-cache-dir`. Por defecto usa `--boltz-conda-env boltz2`, `--msa-mode auto`, URL ColabFold, cuatro GPUs, 0 MB de mínimo y radio 8 Å. `--gpu-ids`, `--msa-path`, `--receptor-pdbqt` y `--pocket-center` son opcionales. `--validate-only` valida sin lanzar inferencia. La CLI Boltz nativa dispone de ejemplos propios de entidades y complejos en `drug-repurposing/examples/`. El wrapper del pipeline usa la forma de una proteína y un ligando para afinidad.
+**Boltz-only.** La [plantilla comentada](../configs/native/boltz/boltz_only_6eif.yaml) utiliza `version: 1`, `sequences` con proteína y ligando en segunda posición, `constraints[].pocket` con `binder` y `contacts` y `properties[].affinity.binder`. Los IDs deben coincidir entre entidades y referencias. `protein.id`, `protein.sequence` y `ligand.id` son necesarios para la validación del wrapper. `ligand.smiles` se sustituye para cada fila y `protein.msa` se establece según el flag. La plantilla usa el `max_distance` que figura en el archivo si está presente. El lanzador exige `--input-csv`, `--template`, `--run-id` y `--msa-cache-dir`. Por defecto usa `--boltz-conda-env boltz2`, `--msa-mode auto`, URL ColabFold, cuatro GPUs, 0 MB de mínimo y radio 8 Å. `--gpu-ids`, `--msa-path`, `--receptor-pdbqt` y `--pocket-center` son opcionales. `--validate-only` valida sin lanzar inferencia. La CLI Boltz nativa dispone de ejemplos propios de entidades y complejos en `drug-repurposing/examples/`. El wrapper del pipeline usa la forma de una proteína y un ligando para afinidad.
 
 ## CommercialAnalogSearch
 
@@ -167,3 +167,16 @@ La CLI `search` usa fallback .80 → .75 → .70 por defecto. `compare` usa topk
 ## admet_ai_custom
 
 `predict_csv.py` no lee YAML. `--input` es obligatorio y puede ser ruta de CSV o un nombre que exista en el directorio de entrada del repo. `--output-dir` apunta a `results/` del repo por defecto, `--smiles-column` se detecta si se omite y `--batch-size` vale 64. `ADMETModel` recibe sus ajustes como argumentos Python. Sus resultados son anotaciones de predicción, mientras que los umbrales de Tox21 están en MolecularFilters.
+
+## Modos de comprobación y recuperación V2
+
+`--dry-run` sólo planifica. `--preflight` ejecuta comprobaciones ligeras de importación para los puntos de entrada distribuidos, con el directorio, entorno de ejecución y variables de la herramienta. PockLigGPT antepone el repositorio configurado al `PYTHONPATH` del hijo y conserva las rutas aportadas por el perfil y por el proceso padre. Los lanzadores de repurposing y Boltz resuelven `src/` en sus procesos. El preflight de un punto de entrada personalizado depende del contrato de ese punto de entrada.
+
+`--resume` conserva la política de reanudación existente. `--retry-failed` requiere `--resume` y un YAML V2. La comprobación de identidad admite explícitamente la transición de integración desde `df777f6` cuando coinciden la configuración y las demás huellas. Los cambios de código o de versión ajenos a esa revisión, los cambios de entradas y parámetros y los resultados completados corruptos siguen bloqueando el reintento.
+
+
+### Selección del perfil desde la CLI
+
+En V2, `--infrastructure RUTA` prevalece sobre `infrastructure` del YAML del experimento para el plan, el preflight, la ejecución y la reanudación. Resuelva `RUTA` desde el directorio de trabajo. Las referencias internas siguen resolviéndose desde el YAML del perfil seleccionado.
+
+El manifiesto compara la ruta absoluta resuelta y los valores efectivos del perfil. Especifique el mismo perfil al reanudar, también con `--retry-failed`. Los experimentos legacy siguen seleccionando su infraestructura mediante `--tools-config`.

@@ -1,15 +1,1 @@
-# Evalúa el CSV y aplica ranking; sustituya la muestra por su biblioteca DrugBank si procede.
-run_id: 03_04_repurposing  # Identificador único de la salida.
-start_from: evaluate  # Modo que selecciona la ruta de ejecución.
-# El receptor preparado de DYRK1A se distribuye en el repositorio vecino.
-receptor_pdbqt: ../../../drug-repurposing/pdbs/6eif_receptor_prepared.pdbqt
-vina_config: ${DYRK1A_VINA_CONFIG}  # JSON nativo con Vina y SVR, mismas rutas científicas en ambos tramos.
-pocket:
-  center: [7.80, 17.01, -47.09]  # Å; centro validado por el mapa de contactos Boltz 6EIF.
-  size: [20, 20, 20]  # Å; caja positiva, default del CLI nativo. Verifique la caja de su protocolo.
-input_csv: dyrk1a_smoke.csv  # CSV con SMILES y molecule_id estable.
-evaluation:
-  run_boltz: true  # false omite Boltz; la selección final del protocolo queda vacía.
-  boltz_environment: boltz2  # Entorno Conda que contiene la CLI Boltz.
-  boltz_msa_mode: empty  # empty, auto (ColabFold con caché) o local (requiere boltz_msa_path).
-  boltz_max_molecules: null  # null conserva todos los elegibles; entero positivo limita la ejecución.
+../legacy/examples/03_04_repurposing.yaml

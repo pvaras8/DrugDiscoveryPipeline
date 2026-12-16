@@ -13,7 +13,7 @@ pipeline() {
   local scenario="$1"
   shift
   conda run -n drug_discovery_pipeline python "$D/run_pipeline.py" \
-    --tools-config "$E/tools.yaml" --config "$E/$scenario.yaml" "$@"
+    --tools-config "$D/configs/legacy/examples/tools.yaml" --config "$D/configs/legacy/examples/$scenario.yaml" "$@"
 }
 ```
 
@@ -64,7 +64,7 @@ El resultado esperado es `runs/02_generation/00_generation/generated_unique.csv`
 
 ```bash
 (cd "$D/../PockLigGPT_official" && conda run -n pockliggpt python inference.py \
-  --config "$E/dyrk1a_inference.yaml" --checkpoint /ruta/absoluta/dyrk1a_ppo.pt \
+  --config "$D/configs/native/pockliggpt/dyrk1a_inference.yaml" --checkpoint /ruta/absoluta/dyrk1a_ppo.pt \
   --num-ligands 10 --output "$D/runs/dyrk1a_single_checkpoint.csv")
 ```
 
@@ -160,14 +160,14 @@ En este modo el CSV de selección reevaluada se llama `final/final_original_cand
 
 ## Sólo docking o docking seguido de SVR
 
-El CLI nativo acepta el perfil JSON [docking_only.vina.json](../configs/examples/docking_only.vina.json). El perfil conserva los parámetros Vina del JSON de referencia y desactiva SVR para aislar docking. La ausencia de `--run-boltz` omite esa predicción. El límite de entrada es opcional.
+El CLI nativo acepta el perfil JSON [docking_only.vina.json](../configs/native/vina/docking_only.vina.json). El perfil conserva los parámetros Vina del JSON de referencia y desactiva SVR para aislar docking. La ausencia de `--run-boltz` omite esa predicción. El límite de entrada es opcional.
 
 ```bash
 conda run -n repurposing_full python "$D/../drug-repurposing/run_docking.py" \
   --input-csv "$E/dyrk1a_smoke.csv" \
   --receptor-ready-pdbqt "$D/../drug-repurposing/pdbs/6eif_receptor_prepared.pdbqt" \
   --pocket-center=7.8,17.01,-47.09 --pocket-size=20,20,20 \
-  --vina-config "$E/docking_only.vina.json" --no-prompt --limit 2 \
+  --vina-config "$D/configs/native/vina/docking_only.vina.json" --no-prompt --limit 2 \
   --runs-root "$D/runs" --run-id dyrk1a_docking_only
 ```
 
@@ -207,7 +207,7 @@ Valide la plantilla y las entradas con el comando siguiente. Para calcular afini
 
 ```bash
 conda run -n boltz2 python "$D/../drug-repurposing/run_boltz_only.py" \
-  --input-csv "$E/dyrk1a_smoke.csv" --template "$E/boltz_only_6eif.yaml" \
+  --input-csv "$E/dyrk1a_smoke.csv" --template "$D/configs/native/boltz/boltz_only_6eif.yaml" \
   --receptor-pdbqt "$D/../drug-repurposing/pdbs/6eif_receptor_prepared.pdbqt" \
   --pocket-center=7.8,17.01,-47.09 --msa-mode empty \
   --msa-cache-dir "${TMPDIR:-/tmp}/boltz-msa-cache" --num-gpus 1 \
@@ -220,7 +220,7 @@ El resultado científico sería `runs/dyrk1a_boltz_only/output/boltz_only_result
 
 ```bash
 conda run -n molecular_filters python "$D/../MolecularFilters/run_filters.py" \
-  --config "$E/03_filters_tox21.yaml" --input-csv "$E/dyrk1a_smoke.csv" \
+  --config "$D/configs/native/molecular_filters/03_filters_tox21.yaml" --input-csv "$E/dyrk1a_smoke.csv" \
   --output-csv "$D/runs/dyrk1a_filters/accepted.csv"
 ```
 

@@ -46,7 +46,7 @@ Local:
 cd ~/Documents/DrugDiscoveryPipeline
 python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[test]'
-cp configs/tools_local.example.yaml configs/tools_local.yaml
+cp configs/legacy/tools_local.example.yaml configs/tools_local.yaml
 # Edit configs/tools_local.yaml with verified repository/executable paths.
 ```
 
@@ -64,13 +64,13 @@ No scientific environment is installed or modified by these commands.
 
 Infrastructure and experiment configuration are deliberately separate:
 
-- `configs/tools_hpc.yaml` records repository locations, the confirmed Conda
+- `configs/legacy/tools_hpc.yaml` records repository locations, the confirmed Conda
   environments, cache/index paths, and infrastructure resources.
-- `configs/tools_local.example.yaml` demonstrates direct virtual-environment
+- `configs/legacy/tools_local.example.yaml` demonstrates direct virtual-environment
   executables without assuming local Conda environments.
-- `configs/example_experiment.yaml` contains an explicitly unvalidated 8PPR
+- `configs/legacy/example_experiment.yaml` contains an explicitly unvalidated 8PPR
   example. Verify the input and receptor paths before use.
-- `configs/train_to_chemist.example.yaml`, `generate_to_chemist.example.yaml`,
+- `configs/legacy/train_to_chemist.example.yaml`, `generate_to_chemist.example.yaml`,
   `evaluate_csv.example.yaml`, and `commercial_approved.example.yaml` document
   the four V2 entry points.
 
@@ -88,8 +88,8 @@ Dry-run (prints dependencies, paths, environments, commands, and logs):
 
 ```bash
 python run_pipeline.py \
-  --config configs/example_experiment.yaml \
-  --tools-config configs/tools_hpc.yaml \
+  --config configs/legacy/example_experiment.yaml \
+  --tools-config configs/legacy/tools_hpc.yaml \
   --runs-root runs \
   --dry-run
 ```
@@ -98,8 +98,8 @@ Preflight (also verifies configured Conda environments using `conda run`):
 
 ```bash
 python run_pipeline.py \
-  --config configs/example_experiment.yaml \
-  --tools-config configs/tools_hpc.yaml \
+  --config configs/legacy/example_experiment.yaml \
+  --tools-config configs/legacy/tools_hpc.yaml \
   --runs-root runs \
   --preflight
 ```
@@ -108,8 +108,8 @@ Real execution inside an existing SGE allocation:
 
 ```bash
 python run_pipeline.py \
-  --config configs/example_experiment.yaml \
-  --tools-config configs/tools_hpc.yaml \
+  --config configs/legacy/example_experiment.yaml \
+  --tools-config configs/legacy/tools_hpc.yaml \
   --runs-root runs
 ```
 
@@ -117,8 +117,8 @@ Explicit safe resume:
 
 ```bash
 python run_pipeline.py \
-  --config configs/example_experiment.yaml \
-  --tools-config configs/tools_hpc.yaml \
+  --config configs/legacy/example_experiment.yaml \
+  --tools-config configs/legacy/tools_hpc.yaml \
   --runs-root runs \
   --resume
 ```
@@ -215,10 +215,10 @@ conda run --no-capture-output -n pockliggpt_vina \
 Run any complete V2 mode by selecting its configuration:
 
 ```bash
-python run_pipeline.py --config configs/train_to_chemist.example.yaml --tools-config configs/tools_hpc.yaml --runs-root runs
-python run_pipeline.py --config configs/generate_to_chemist.example.yaml --tools-config configs/tools_hpc.yaml --runs-root runs
-python run_pipeline.py --config configs/evaluate_csv.example.yaml --tools-config configs/tools_hpc.yaml --runs-root runs
-python run_pipeline.py --config configs/commercial_approved.example.yaml --tools-config configs/tools_hpc.yaml --runs-root runs
+python run_pipeline.py --config configs/legacy/train_to_chemist.example.yaml --tools-config configs/legacy/tools_hpc.yaml --runs-root runs
+python run_pipeline.py --config configs/legacy/generate_to_chemist.example.yaml --tools-config configs/legacy/tools_hpc.yaml --runs-root runs
+python run_pipeline.py --config configs/legacy/evaluate_csv.example.yaml --tools-config configs/legacy/tools_hpc.yaml --runs-root runs
+python run_pipeline.py --config configs/legacy/commercial_approved.example.yaml --tools-config configs/legacy/tools_hpc.yaml --runs-root runs
 ```
 
 ## Final schemas
@@ -271,8 +271,8 @@ conda activate drug_discovery_pipeline
 cd /LUSTRE/users/pvaras/DrugDiscoveryPipeline
 pytest -q
 python run_pipeline.py \
-  --config configs/example_experiment.yaml \
-  --tools-config configs/tools_hpc.yaml \
+  --config configs/legacy/example_experiment.yaml \
+  --tools-config configs/legacy/tools_hpc.yaml \
   --runs-root runs \
   --preflight
 ```

@@ -23,3 +23,31 @@ conda run -n drug_discovery_pipeline python run_pipeline.py \
 El flujo completo usa dos invocaciones y una aprobación humana. Corra generación y evaluación, revise el CSV del químico y corra búsqueda y reevaluación comercial a partir de las filas que haya aprobado. La presencia en catálogo y el ranking aportan evidencia para la decisión de compra. La confirmación del proveedor y la decisión de compra son manuales. Los comandos están en [Ejemplos](EXAMPLES.md) y el estado por etapa en [Etapas](PIPELINE_STAGES.md).
 
 Cada ejecución debe tener un `run_id` propio. `--runs-root` cambia el directorio padre, que por defecto es `runs` desde el directorio actual. `--resume` reutiliza una ejecución compatible según sus manifiestos y comprobaciones de artefactos. Use otro ID al cambiar las entradas científicas.
+
+## Comprobar y recuperar un run V2
+
+Desde la raíz del checkout, con el entorno del orquestador activo:
+
+```bash
+python run_pipeline.py --config configs/experiments/5aan_generate.yaml --dry-run
+python run_pipeline.py --config configs/experiments/5aan_generate.yaml --preflight
+python run_pipeline.py --config configs/experiments/5aan_generate.yaml --resume
+python run_pipeline.py --config configs/experiments/5aan_generate.yaml --resume --retry-failed
+```
+
+`--dry-run` imprime el plan. `--preflight` prueba imports ligeros en los entornos seleccionados. `--resume` reutiliza etapas verificadas con las reglas de reanudación existentes. `--resume --retry-failed` autoriza archivar un intento incompleto y lanzar de nuevo la etapa compatible.
+
+En LOVELACE, espere a que terminen los trabajos del checkout que vaya a actualizar. Una vez publicada la revisión probada, ejecute lo siguiente:
+
+```bash
+cd /LUSTRE/users/pvaras/DrugDiscoveryPipeline
+git status --short --branch
+git pull --ff-only origin main
+conda activate drug_discovery_pipeline
+python run_pipeline.py --config configs/experiments/5aan_generate.yaml \
+  --infrastructure configs/infrastructure/lovelace.local.yaml --dry-run
+python run_pipeline.py --config configs/experiments/5aan_generate.yaml \
+  --infrastructure configs/infrastructure/lovelace.local.yaml --preflight
+```
+
+Si el run ya tiene un `workflow.json` compatible, use el mismo YAML, el mismo `run_id` y el mismo perfil al reanudar. Consulte la [referencia rápida](QUICK_REFERENCE.md) si quedó un bloqueo abandonado o necesita localizar los intentos archivados.

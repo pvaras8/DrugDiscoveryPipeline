@@ -60,11 +60,13 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Deterministic drug-discovery workflow")
     parser.add_argument("--config", required=True, type=Path, help="Experiment YAML")
     parser.add_argument("--tools-config", type=Path, help="Infrastructure YAML for legacy experiments")
+    parser.add_argument("--infrastructure", type=Path, help="Override the infrastructure YAML for v2 experiments")
     parser.add_argument("--runs-root", type=Path, help="Override the run output root")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Print the resolved workflow only")
     mode.add_argument("--preflight", action="store_true", help="Validate prerequisites only")
     parser.add_argument("--resume", action="store_true", help="Safely resume a compatible run")
+    parser.add_argument("--retry-failed", action="store_true", help="Archive and retry incomplete v2 stages (requires --resume)")
     return parser.parse_args()
 
 
@@ -113,6 +115,8 @@ def preflight(
     experiment: dict[str, Any], tools: dict[str, Any], check_environments: bool,
 ) -> dict[str, Any]:
     start_from = experiment["start_from"]
+    stop = experiment.get("generation", {}).get("stop_after")
+    screening = start_from not in {"train", "generate"} or stop not in {"training", "generation"}
     if start_from in {"legacy", "evaluate"}:
         input_identity = _csv_identity(Path(experiment["input_csv"]))
     elif start_from == "commercial":
@@ -139,28 +143,30 @@ def preflight(
             {"path": metadata, "sha256": sha256_file(Path(metadata))}
             if metadata else {"source": "training output"}
         )
-    for key in ("receptor_pdbqt", "receptor_pdb", "molecular_filters_config", "vina_config"):
+    scientific_files = ("receptor_pdbqt", "receptor_pdb", "molecular_filters_config", "vina_config")
+    for key in scientific_files if screening else ("receptor_pdbqt",) if start_from == "train" else ():
         value = experiment.get(key)
         if value and not Path(value).is_file():
             raise PreflightError(f"Required file not found ({key}): {value}")
     if start_from in {"train", "generate"}:
-        required_tool_names = {"pockliggpt_generate"}
+        required_tool_names = {"pockliggpt_generate"} if stop != "training" else set()
         if start_from == "train":
             required_tool_names.add("pockliggpt_train")
         missing_tools = required_tool_names - set(tools["tools"])
         if missing_tools:
             raise PreflightError(f"Missing PockLigGPT tool configuration: {sorted(missing_tools)}")
-        for key in ("inference_config", "pocket_str_path", "pocket_emb_path"):
+        assets = ("pocket_str_path", "pocket_emb_path")
+        for key in assets if stop == "training" else (*assets, "inference_config"):
             if not Path(experiment["generation"][key]).is_file():
                 raise PreflightError(f"Required generation asset not found ({key})")
         if start_from == "generate" and not Path(experiment["generation"]["reward_metadata"]).is_file():
             raise PreflightError("Generation reward metadata not found")
         if start_from == "train" and not Path(experiment["generation"]["rl_config"]).is_file():
             raise PreflightError("PPO training configuration not found")
-    needed_tools = {"molecular_filters", "drug_repurposing"}
+    needed_tools = {"molecular_filters", "drug_repurposing"} if screening else set()
     if (start_from == "legacy" and experiment["commercial_search"]["enabled"]) or start_from == "commercial":
         needed_tools.add("commercial_search")
-    if start_from in {"train", "generate"}:
+    if start_from in {"train", "generate"} and stop != "training":
         needed_tools.add("pockliggpt_generate")
     if start_from == "train":
         needed_tools.add("pockliggpt_train")
@@ -180,6 +186,9 @@ def preflight(
                 raise PreflightError(f"Environment unavailable for {name}: {detail}")
             identity["environment_check"] = detail
         tool_status[name] = identity
+    if not screening:
+        return {"input": input_identity, "tools": tool_status, "commercial_cpus": 0,
+                "available_cpus": _available_cpus()}
     default_vina = Path(tools["tools"]["drug_repurposing"]["repository"]) / "config" / "vina.json"
     effective_vina = Path(experiment.get("vina_config") or default_vina)
     if default_vina.parent.exists() and not effective_vina.is_file():
@@ -365,7 +374,24 @@ def execute_stage(
     existing = manifest.data["stages"].get(spec.stage, {})
     if existing.get("status") == "completed":
         raise RuntimeError(f"Resume refused: output integrity or signature changed for {spec.stage}")
+    history = existing.get("attempt_history", [])
+    if existing and manifest.retry_failed:
+        from pipeline.retry import archive_attempt
+        if existing.get("signature") != signature:
+            raise ConfigError(f"Native stage signature changed for {spec.stage}; use a new run_id")
+        native_run = expected[0].parent.parent if spec.stage in {
+            "02_original_evaluation", "05_commercial_evaluation"
+        } else None
+        paths = [spec.log_path, *([] if native_run else expected)]
+        if spec.stage == "03_commercial_search":
+            paths = [spec.log_path, expected[0].parent]
+        attempt = archive_attempt(manifest.path.parent, spec.stage, existing, paths, native_run=native_run)
+        history = [*history, attempt]
+        existing["status"] = "archived"
     manifest.start(spec.stage, signature, spec.argv, spec.cwd, spec.log_path)
+    if manifest.retry_failed:
+        manifest.data["stages"][spec.stage].update(attempt_history=history, attempts=len(history) + 1)
+        manifest.save()
     try:
         executor.run(spec)
         _validate_outputs(expected)
@@ -434,7 +460,7 @@ def _finalize(
 def run_workflow(
     experiment: dict[str, Any], tools: dict[str, Any], runs_root: Path,
     checked: dict[str, Any], resume: bool, allow_existing: bool = False,
-    commercial_placeholders: bool = True,
+    commercial_placeholders: bool = True, retry_failed: bool = False,
 ) -> Path:
     experiment_root = (runs_root / experiment["run_id"]).resolve()
     if experiment_root.exists() and not resume and not allow_existing:
@@ -443,7 +469,7 @@ def run_workflow(
     for name in ("logs", "01_filtering", "03_commercial_search", "04_commercial_filtering", "final"):
         (experiment_root / name).mkdir(parents=True, exist_ok=True)
     identity = build_identity(experiment, tools, checked)
-    manifest = RunManifest(experiment_root / "manifest.json", identity, resume)
+    manifest = RunManifest(experiment_root / "manifest.json", identity, resume, retry_failed=retry_failed)
     if not resume:
         _write_effective_yaml(experiment_root / "experiment.yaml", experiment)
         _write_effective_yaml(experiment_root / "effective_tools.yaml", tools)
@@ -740,7 +766,7 @@ def _mark_chemist_boundary(experiment_root: Path, lineage: Path | None = None) -
 
 def run_commercial_mode(
     experiment: dict[str, Any], tools: dict[str, Any], runs_root: Path,
-    checked: dict[str, Any], resume: bool,
+    checked: dict[str, Any], resume: bool, *, retry_failed: bool = False,
 ) -> Path:
     root = (runs_root / experiment["run_id"]).resolve()
     if root.exists() and not resume:
@@ -772,7 +798,7 @@ def run_commercial_mode(
         "path": str(source_root), "candidates_sha256": sha256_file(source_candidates),
         "approval_sha256": sha256_file(Path(experiment["commercial_search"]["approval_csv"])),
     }
-    manifest = RunManifest(root / "manifest.json", identity, resume)
+    manifest = RunManifest(root / "manifest.json", identity, resume, retry_failed=retry_failed)
     summary = {"run_id": experiment["run_id"], "status": "running", "approved_molecules": approved_count, "stages": {}}
     final_commercial = root / "final" / "final_commercial_candidates.csv"
     final_lineage = root / "final" / "final_commercial_lineage.csv"
@@ -825,16 +851,22 @@ def main() -> int:
     try:
         source = args.config.resolve()
         raw = load_yaml(source)
+        if args.retry_failed and (not args.resume or raw.get("schema_version") != 2):
+            raise ConfigError("--retry-failed requires --resume and schema_version: 2")
         if "schema_version" in raw:
             from pipeline.config_v2 import load_v2
             from pipeline.workflow_v2 import execute
             if args.tools_config:
-                raise ConfigError("Version 2 uses the infrastructure profile in --config")
+                raise ConfigError("Version 2 uses the experiment infrastructure or --infrastructure")
+            if args.infrastructure is not None:
+                raw["infrastructure"] = str(args.infrastructure.expanduser().resolve())
             config = load_v2(source, raw)
             if args.runs_root:
                 config.experiment["output_root"] = str(args.runs_root.expanduser().resolve())
-            execute(config, dry_run=args.dry_run, preflight=args.preflight, resume=args.resume)
+            execute(config, dry_run=args.dry_run, preflight=args.preflight, resume=args.resume, retry_failed=args.retry_failed)
             return 0
+        if args.infrastructure is not None:
+            raise ConfigError("--infrastructure requires schema_version: 2; legacy experiments use --tools-config")
         if not args.tools_config:
             raise ConfigError("Legacy experiments require --tools-config")
         experiment = load_experiment_config(source)
@@ -868,6 +900,9 @@ def main() -> int:
             return 0
         checked = preflight(experiment, tools, check_environments=True)
         if args.preflight:
+            from pipeline.execution import check_imports
+            for name in checked["tools"]:
+                check_imports(tools, name)
             print(json.dumps({"status": "preflight_ok", **checked}, indent=2))
             return 0
         mode = experiment["start_from"]

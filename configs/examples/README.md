@@ -1,4 +1,6 @@
-# Perfiles para DYRK1A
+# Ejemplos y fixture para DYRK1A
+
+Los experimentos V2 se encuentran en [experiments](../experiments/) y los parámetros nativos en [native](../native/). Esta tabla conserva los escenarios del recorrido anterior. Sus rutas históricas enlazan a [legacy/examples](../legacy/examples/).
 
 [EXAMPLES.md](../../docs/EXAMPLES.md) explica los comandos y variables. [CONFIG_REFERENCE.md](../../docs/CONFIG_REFERENCE.md) define las claves y sus defaults. Los repositorios deben estar como directorios hermanos.
 

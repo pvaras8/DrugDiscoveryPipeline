@@ -461,3 +461,59 @@ def test_native_template_validation_preserves_non_a_chain_coordinates(tmp_path):
     assert mapping["screening_template"]["contacts_count"] == 15
     copied = [line[30:54] for line in native.read_text().splitlines() if line.startswith("ATOM  ")]
     assert copied == [line[30:54] for line in records]
+
+
+def test_cli_infrastructure_override_plans_checks_runs_and_resumes(tmp_path):
+    profile_dir = tmp_path / "profiles"
+    worker = profile_dir / "worker"
+    worker.mkdir(parents=True)
+    (worker / "test_admet.py").write_text("""
+from pathlib import Path
+import argparse
+
+parser = argparse.ArgumentParser()
+for flag in ("input", "output-dir", "smiles-column", "batch-size"):
+    parser.add_argument("--" + flag)
+args = parser.parse_args()
+assert Path.cwd().name == "worker"
+output = Path(args.output_dir) / "native"
+output.mkdir(parents=True, exist_ok=False)
+for name in ("predictions.csv", "predictions_admet_only.csv", "invalid_smiles.csv", "summary.json"):
+    (output / name).write_text("test")
+""")
+    config = experiment(tmp_path, ["admet_ai"], {}, inputs={"molecules_csv": str(SAMPLE)})
+    original = config.read_bytes()
+    (tmp_path / "infrastructure.yaml").unlink()
+    profile = {"tools": {"admet_ai": {**tool(worker, "test_admet.py"), "repository": "worker"}}}
+    dump(profile_dir / "hpc.yaml", profile)
+    override = ("--infrastructure", "profiles/hpc.yaml")
+    for mode in ("--dry-run", "--preflight"):
+        result = run(config, *override, mode)
+        assert result.returncode == 0, result.stderr
+        assert not (tmp_path / "runs").exists()
+    execution = run(config, *override)
+    assert execution.returncode == 0, execution.stderr
+    receipt = json.loads((tmp_path / "runs/run/workflow.json").read_text())
+    assert receipt["identity"]["experiment"]["infrastructure"] == str(profile_dir / "hpc.yaml")
+    resume = run(config, *override, "--resume")
+    assert resume.returncode == 0, resume.stderr
+    assert "safely reused" in resume.stdout
+
+    dump(profile_dir / "other.yaml", profile)
+    mismatch = run(config, "--infrastructure", "profiles/other.yaml", "--resume")
+    assert mismatch.returncode == 1
+    assert "configuration changed" in mismatch.stderr
+
+    profile["resources"] = {"commercial_cpus": 2}
+    dump(profile_dir / "hpc.yaml", profile)
+    mismatch = run(config, *override, "--resume")
+    assert mismatch.returncode == 1
+    assert "configuration changed" in mismatch.stderr
+    assert config.read_bytes() == original
+
+
+def test_cli_infrastructure_override_rejects_legacy(tmp_path):
+    config = dump(tmp_path / "legacy.yaml", {"run_id": "legacy"})
+    result = run(config, "--infrastructure", "profile.yaml", "--dry-run")
+    assert result.returncode == 1
+    assert "--infrastructure requires schema_version: 2" in result.stderr

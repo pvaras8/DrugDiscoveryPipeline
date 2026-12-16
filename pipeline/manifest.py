@@ -67,8 +67,9 @@ def verify_outputs(outputs: dict[str, str]) -> bool:
 
 
 class RunManifest:
-    def __init__(self, path: Path, identity: dict[str, Any], resume: bool) -> None:
+    def __init__(self, path: Path, identity: dict[str, Any], resume: bool, *, retry_failed: bool = False) -> None:
         self.path = path
+        self.retry_failed = retry_failed
         if path.exists():
             if not resume:
                 raise RuntimeError(f"Experiment already exists; use --resume: {path.parent}")
