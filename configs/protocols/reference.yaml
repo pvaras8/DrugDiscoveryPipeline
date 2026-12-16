@@ -33,7 +33,7 @@ screening:
   run_boltz: true
   svr_targets: [dyrk1a_6eif]
 boltz:
-  msa_mode: empty
+  msa_mode: auto
   max_molecules: null
 admet_ai:
   smiles_column: SMILES
