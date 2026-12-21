@@ -152,7 +152,8 @@ def test_upgrade_only_accepts_verified_implementation_hashes(tmp_path):
     from pipeline.retry import _COMPATIBLE_UPDATE, upgrade_retry_identity
 
     old_files = {str(ROOT / name): hashes[0] for name, hashes in _COMPATIBLE_UPDATE.items()}
-    new_files = {name: sha256_file(Path(name)) for name in old_files}
+    # The allowlist describes a historical audited upgrade, not the current checkout.
+    new_files = {str(ROOT / name): hashes[1] for name, hashes in _COMPATIBLE_UPDATE.items()}
     retry_module = ROOT / "pipeline/retry.py"
     new_files[str(retry_module)] = sha256_file(retry_module)
     old = {"implementation": old_files, "orchestrator": {"commit": "df777f6"}, "protocol": {}}
@@ -162,3 +163,7 @@ def test_upgrade_only_accepts_verified_implementation_hashes(tmp_path):
     assert upgrade_retry_identity(path, new, ROOT) == old
     modified = {**new, "implementation": {**new_files, str(ROOT / "run_pipeline.py"): "changed"}}
     assert upgrade_retry_identity(path, modified, ROOT) == modified
+    current_files = {name: sha256_file(Path(name)) for name in new_files}
+    current = {**new, "implementation": current_files}
+    if current_files != new_files:
+        assert upgrade_retry_identity(path, current, ROOT) == current

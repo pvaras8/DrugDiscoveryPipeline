@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass, replace
 import json
+import os
+import subprocess
 from pathlib import Path
 import tempfile
 
@@ -144,6 +146,15 @@ def probe(config: ExperimentV2, name: str, *, bridge: bool = False) -> dict:
     entrypoint = repository / tool["entrypoint"]
     if python_entrypoint(tool) and entrypoint.is_file():
         identity["entrypoint_sha256"] = sha256_file(entrypoint)
+    if name == "boltz2" and tool.get("environment_variables", {}).get("BOLTZ_EXPECTED_VERSION"):
+        runtime_script = file_at(repository / "src/repurposing_pipeline/boltz_runtime.py", "Boltz runtime probe")
+        spec = make_spec(name, config.tools, name, [], Path(os.devnull))
+        result = subprocess.run([*spec.argv[:-1], "-I", str(runtime_script)], cwd=repository,
+                                env={**os.environ, **spec.env}, capture_output=True, text=True, timeout=60)
+        if result.returncode:
+            raise ConfigError(f"Boltz runtime validation failed: {result.stderr.strip() or result.stdout.strip()}")
+        identity["runtime"] = json.loads(result.stdout)
+        print(f"[boltz2] runtime={identity['runtime']}")
     return identity
 
 
@@ -585,6 +596,13 @@ def prepare_settings(config: ExperimentV2, stage: Step, *, import_checks: bool =
         for tool in stage.dependencies:
             check_imports(config.tools, tool, stage=name,
                           toxicity=bool(settings.get("filters", {}).get("filters", {}).get("toxicity")))
+            if tool == "boltz2" and "runtime" in identities[tool]:
+                spec = make_spec(tool, config.tools, tool, [], Path(os.devnull))
+                result = subprocess.run([*spec.argv[:-1], "-I", "-m", "boltz.main", "predict", "--help"],
+                                        cwd=spec.cwd, env={**os.environ, **spec.env},
+                                        capture_output=True, text=True, timeout=120)
+                if result.returncode or "--out_dir" not in result.stdout:
+                    raise ConfigError(f"Boltz CLI preflight failed: {result.stderr.strip() or result.stdout.strip()}")
     return settings, identities, files
 
 
@@ -827,6 +845,9 @@ def execute(config: ExperimentV2, *, dry_run: bool, preflight: bool, resume: boo
                 if screening_record.get("status") != "completed":
                     raise ConfigError("Commercial approval requires a completed initial screening")
             if record.get("status") == "completed":
+                if "boltz2" in stage.dependencies and config.tools["tools"]["boltz2"].get("environment_variables", {}).get("BOLTZ_EXPECTED_VERSION"):
+                    if record.get("tools", {}).get("boltz2", {}).get("runtime") != probe(config, "boltz2").get("runtime"):
+                        raise ConfigError("Boltz runtime changed for completed stage; use a new run_id")
                 if not verify_outputs(record.get("output_hashes", {})):
                     raise ConfigError(f"Recorded output changed for {stage.name}; use a new run_id")
                 fingerprints = record.get("input_fingerprints", {})

@@ -18,7 +18,9 @@ def bridge(tools: dict, stage: str, action: str, args: list[str], log: Path,
 def boltz(tools: dict, source: Path, receptor: Path, template: Path, target: dict, options: dict,
           root: Path) -> CommandSpec:
     resources = tools["resources"]
-    env = tools["tools"]["boltz2"].get("environment") or options.get("environment", "boltz2")
+    tool = tools["tools"]["boltz2"]
+    native = Path(tool["entrypoint"]).name == "run_boltz_only.py"
+    env = tool.get("environment") or options.get("environment", "boltz2")
     args = [
         "--input-csv", str(source), "--template", str(template), "--receptor-pdbqt", str(receptor),
         "--pocket-center=" + ",".join(map(str, target["pocket"]["center"])),
@@ -28,7 +30,11 @@ def boltz(tools: dict, source: Path, receptor: Path, template: Path, target: dic
         "--min-gpu-memory-mb", str(resources.get("boltz_min_gpu_memory_mb", 0)),
         "--runs-root", str(root), "--run-id", "boltz2",
     ]
+    if native and tool.get("executable"):
+        args += ["--boltz-python-executable", tool["executable"]]
     if resources.get("boltz_gpu_ids"):
+        if native:
+            args.append("--logical-gpu-ids")
         args += ["--gpu-ids", ",".join(map(str, resources["boltz_gpu_ids"][:resources.get("boltz_num_gpus", 4)]))]
     if target.get("boltz", {}).get("msa_path"):
         args += ["--msa-path", target["boltz"]["msa_path"]]

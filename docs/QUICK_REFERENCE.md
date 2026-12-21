@@ -109,3 +109,57 @@ La ruta de la CLI parte del directorio actual. Las rutas internas del perfil par
 La copia local de generación 5AAN está en `configs/private/5aan_generate.local.yaml` y usa `configs/targets/5aan.local.yaml`. El ejemplo público espera un embedding y un CSV de recompensas aprovisionados en `input_csvs/`. Para reanudar un run anterior, use las rutas efectivas y la revisión que registra su manifiesto.
 
 Los enlaces históricos permiten seguir invocando los YAML antiguos. Para reanudar resultados previos, use el checkout y la configuración efectiva registrados por el run. Los manifiestos pueden distinguir cambios de rutas absolutas aunque el contenido científico sea idéntico.
+
+### Boltz 2.2.1 en LOVELACE
+
+El perfil privado `configs/infrastructure/lovelace.local.yaml` selecciona `boltz2_updated` y comprueba la versión y el origen de la instalación antes de ejecutar Boltz. El repositorio de los wrappers sigue siendo `drug-repurposing`. La inferencia y la descarga de MSA usan el Python aislado del entorno seleccionado. El caché compartido de alineamientos A3M se conserva.
+
+Use un `run_id` nuevo al migrar de versión. Las etapas V2 registran la instalación efectiva en `workflow.json` (`stages.<etapa>.tools.boltz2.runtime`), y los lanzadores nativos guardan su identidad en `.checkpoints/experiment_manifest.json`. Los resultados de inferencia se aíslan por identidad del paquete, plantilla y MSA. La versión anterior y los resultados históricos se conservan. Los CSV nuevos incluyen `boltz_version`, las métricas `boltz_*` de confianza y rutas de la estructura, confianza y afinidad del modelo de rango 0.
+
+Compruebe el [contrato de Boltz 2.2.1](https://github.com/jwohlwend/boltz/blob/v2.2.1/docs/prediction.md). Esta versión interpreta `force: true` para `pocket` y `contact`. El guiado de contactos está activado de forma predeterminada en 2.2.1, por lo que se conservan los flags científicos, el radio, el umbral de contacto, la selección de candidatos y el ranking. Las métricas de confianza siguen requiriendo validación geométrica del bolsillo y la precisión frente a datos experimentales está pendiente de evaluación.
+
+#### Preflight y smoke test BACE-1 en Mirmidon
+
+Desde la raíz de DrugDiscoveryPipeline, dentro de una asignación GPU autorizada para el smoke test, prepare un CSV de los cuatro candidatos ya examinados y un experimento V2 aislado. Este ejemplo requiere que estén aprovisionados localmente `configs/targets/bace.yaml`, `configs/protocols/spacelight_rescreen.yaml` e `input_csvs/bace_reevaluacion.csv` con los datos de la campaña. El smoke ejecuta el rescreen integrado con sus filtros y cuantil habituales, y el paso directo de Boltz con las cuatro filas. Use la misma carpeta de entradas y configuración si necesita reanudarlo.
+
+```bash
+conda activate drug_discovery_pipeline
+export SMOKE_DIR="$PWD/runs/smoke_inputs/bace_boltz221_$(date +%Y%m%d_%H%M%S)"
+mkdir -p "$SMOKE_DIR"
+python - <<'PY'
+import csv
+import os
+from pathlib import Path
+import yaml
+
+root = Path.cwd()
+smoke = Path(os.environ["SMOKE_DIR"])
+ids = {"BACE_ANALOG_00233", "BACE_ANALOG_00301", "BACE_ANALOG_00363", "BACE_ANALOG_00513"}
+with (root / "input_csvs/bace_reevaluacion.csv").open(newline="") as handle:
+    rows = [row for row in csv.DictReader(handle) if row["molecule_id"] in ids]
+assert len(rows) == 4 and {row["molecule_id"] for row in rows} == ids
+source = smoke / "bace_four.csv"
+with source.open("w", newline="") as handle:
+    writer = csv.DictWriter(handle, fieldnames=["molecule_id", "SMILES"])
+    writer.writeheader()
+    writer.writerows({"molecule_id": row["molecule_id"], "SMILES": row["smiles"]} for row in rows)
+config = {
+    "schema_version": 2,
+    "run_id": smoke.name,
+    "output_root": str(root / "runs/smoke_boltz221"),
+    "infrastructure": str(root / "configs/infrastructure/lovelace.local.yaml"),
+    "target": str(root / "configs/targets/bace.yaml"),
+    "protocol": str(root / "configs/protocols/spacelight_rescreen.yaml"),
+    "steps": ["rescreen", "boltz2"],
+    "inputs": {"commercial_pool_csv": str(source), "molecules_csv": str(source)},
+}
+(smoke / "experiment.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
+PY
+
+conda run -n boltz2_updated python -I -m boltz.main predict --help
+python run_pipeline.py --config "$SMOKE_DIR/experiment.yaml" --dry-run
+python run_pipeline.py --config "$SMOKE_DIR/experiment.yaml" --preflight
+python run_pipeline.py --config "$SMOKE_DIR/experiment.yaml"
+```
+
+Para un intento interrumpido, mantenga la asignación y configuración compatibles y ejecute `python run_pipeline.py --config "$SMOKE_DIR/experiment.yaml" --resume --retry-failed`. Para comprobar reutilización de una ejecución completa, utilice `--resume`. Revise los manifiestos, los logs de cada GPU y `boltz2/output/boltz_only_results.csv`. Las cuatro filas del paso directo deben presentar afinidad finita, confianza y estructuras existentes. La selección del rescreen puede contener menos candidatos por el cuantil y los filtros vigentes. Compruebe los residuos de bolsillo en los CIF, el `force` en los YAML efectivos y la presencia de las restricciones en los registros procesados. Para probar `contact` singular, use una plantilla de prueba explícita con nombres de átomos válidos y un `run_id` independiente.

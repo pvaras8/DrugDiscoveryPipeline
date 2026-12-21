@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +47,12 @@ def command(
         arguments.extend(["--boltz-vina-quantile", str(evaluation["boltz_vina_quantile"])])
     if evaluation.get("allow_non_protonated_receptor", False):
         arguments.append("--allow-non-protonated-receptor")
-    return make_spec(stage, tools, "drug_repurposing", arguments, log_path)
+    spec = make_spec(stage, tools, "drug_repurposing", arguments, log_path)
+    if evaluation.get("run_boltz", True):
+        boltz_env = tools["tools"].get("boltz2", {}).get("environment_variables", {})
+        boltz_env = {str(key): str(value) for key, value in boltz_env.items() if str(key).startswith("BOLTZ_")}
+        spec = replace(spec, env={**spec.env, **boltz_env})
+    return spec
 
 
 def output_directory(experiment_root: Path, native_run_id: str) -> Path:

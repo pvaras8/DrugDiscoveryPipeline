@@ -517,3 +517,25 @@ def test_cli_infrastructure_override_rejects_legacy(tmp_path):
     result = run(config, "--infrastructure", "profile.yaml", "--dry-run")
     assert result.returncode == 1
     assert "--infrastructure requires schema_version: 2" in result.stderr
+
+
+def test_boltz_runtime_pin_reaches_screening_and_direct_launchers(tmp_path):
+    from adapters import drug_repurposing, standalone
+
+    pin = {"BOLTZ_EXPECTED_VERSION": "2.2.1", "BOLTZ_EXPECTED_REPOSITORY": "/new/boltz"}
+    tools = {"execution": {}, "paths": {}, "resources": {"boltz_num_gpus": 2, "boltz_gpu_ids": [0, 1]},
+             "tools": {"boltz2": {"repository": str(DRUG_REPO), "entrypoint": "run_boltz_only.py",
+                                   "environment": "boltz2_updated", "environment_variables": pin},
+                       "drug_repurposing": {"repository": str(DRUG_REPO), "entrypoint": "run_docking.py",
+                                            "environment": "repurposing_full"}}}
+    pocket = {"center": [1, 2, 3], "size": [20, 20, 20]}
+    exp = {"pocket": pocket, "receptor_pdbqt": str(tmp_path / "receptor.pdbqt"),
+           "evaluation": {"run_boltz": True, "boltz_environment": "boltz2_updated"}}
+    screening = drug_repurposing.command(tools, exp, "rescreen", tmp_path / "input.csv", tmp_path,
+                                         "native", tmp_path / "screening.log")
+    direct = standalone.boltz(tools, tmp_path / "input.csv", tmp_path / "receptor.pdbqt",
+                              tmp_path / "template.yaml", {"pocket": pocket}, {}, tmp_path)
+    for spec in (screening, direct):
+        assert spec.env == pin
+        assert spec.argv[spec.argv.index("--boltz-conda-env") + 1] == "boltz2_updated"
+    assert "--logical-gpu-ids" in direct.argv
