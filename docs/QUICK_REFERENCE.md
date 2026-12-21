@@ -39,7 +39,17 @@ Añada `--dry-run` para ver el plan o `--preflight` para comprobar dependencias.
 
 Copie [new_target.example.yaml](../configs/targets/new_target.example.yaml) en `configs/targets/`. Añada el PDB y complete `id`, `chain`, `receptor_pdb`, `pocket.center` y `pocket.size` en Å. Apunte `target` del experimento a ese YAML. Si ya tiene un PDBQT de la misma estructura, declare `receptor_pdbqt`. El lanzador también lo busca junto al PDB y lo valida antes de reutilizarlo. Con un PDB apto y sin preparado, docking y screening llaman a Meeko. Boltz directo puede construir su plantilla desde el PDB y comprobar secuencia y contactos.
 
-Si la estructura tiene conformaciones alternativas, múltiples modelos, cofactores, enlaces explícitos o un bolsillo que abarca varias cadenas que requiera revisión, resuelva primero esas entradas y proporcione un receptor aprobado. El registro de PockLigGPT se exige sólo para generación. El screening con SVR requiere un modelo registrado para la nueva diana o un perfil cuyo responsable haya confirmado que el modelo es general. Si falta un modelo activo, el run se bloquea.
+Si la estructura tiene conformaciones alternativas, múltiples modelos, cofactores, enlaces explícitos o un bolsillo que abarca varias cadenas que requiera revisión, resuelva primero esas entradas y proporcione un receptor aprobado. El registro de PockLigGPT se exige sólo para generación. El SVR global de los protocolos compartidos [reference.yaml](../configs/protocols/reference.yaml) y [spacelight_rescreen.yaml](../configs/protocols/spacelight_rescreen.yaml) utiliza `screening.svr_scope: general`. Una diana nueva emplea automáticamente el modelo y los metadatos del JSON nativo de afinidad. Si falta un modelo activo, el run se bloquea.
+
+Para usar en el futuro un SVR específico, añada al perfil de la diana:
+
+```yaml
+svr:
+  svr_model: ruta/al/modelo.joblib
+  svr_meta: ruta/a/metadata.json
+```
+
+Las rutas se resuelven desde el YAML de la diana y ambos archivos son obligatorios cuando SVR está activo. El modelo específico tiene prioridad sobre el global. Para evaluar poses externas con este modelo, indique `inputs.poses_target` con el ID correspondiente. Los protocolos anteriores con `svr_targets` siguen funcionando con el ámbito `target` (predeterminado si no se declara `svr_scope`). Un protocolo `general` debe omitir esa lista o declararla vacía. El preflight comprueba los archivos del modelo y el entorno del predictor, e informa del ámbito y archivos seleccionados.
 
 ### Pausa de la campaña
 

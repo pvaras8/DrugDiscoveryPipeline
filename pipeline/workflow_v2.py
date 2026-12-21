@@ -283,7 +283,10 @@ def vina_settings(config: ExperimentV2, step: Step) -> tuple[dict, list[Path]]:
     allowlist = options.get("svr_targets", [])
     target_id = config.target.get("id")
     if options.get("svr_scope", "target") != "general" and target_id not in allowlist and not target_models:
-        raise ConfigError(f"The SVR model is not registered for target {target_id or '(missing target)'}")
+        raise ConfigError(
+            f"The SVR model is not registered for target {target_id or '(missing target)'}. "
+            "Use screening.svr_scope: general for a verified global model, or configure target.svr."
+        )
     if target_models:
         require(target_models, ("svr_model", "svr_meta"), "target.svr")
     if step.name == "svr" and not step.internal_source and (target_models or allowlist):
@@ -577,6 +580,10 @@ def prepare_settings(config: ExperimentV2, stage: Step, *, import_checks: bool =
         files.extend(inputs)
         affinity = settings["vina"].get("affinity", {})
         if affinity.get("enabled"):
+            if import_checks and affinity.get("model") == "svr_fp_pose":
+                scope = "target-specific" if config.target.get("svr") else config.protocol["screening"].get("svr_scope", "target")
+                print(f"[svr] scope={scope} target={config.target.get('id', '(poses only)')}")
+                print(f"[svr] model={affinity['svr_model']} metadata={affinity['svr_meta']}")
             from pipeline.execution import named_environment_available
             for env in sorted({affinity.get("conda_env"), affinity.get("obabel_conda_env")} - {None, ""}):
                 available, detail = named_environment_available(config.tools, env)

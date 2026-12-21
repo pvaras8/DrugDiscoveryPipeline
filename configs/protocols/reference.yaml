@@ -31,7 +31,7 @@ docking:
 screening:
   vina_config: ../../../drug-repurposing/config/vina.json
   run_boltz: true
-  svr_targets: [dyrk1a_6eif]
+  svr_scope: general
 boltz:
   msa_mode: auto
   max_molecules: null

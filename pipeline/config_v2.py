@@ -196,7 +196,7 @@ def check_options(config: dict, protocol: dict, infrastructure: dict, target: di
     if screening.get("svr_scope", "target") not in {"general", "target"}:
         raise ConfigError("screening.svr_scope must be general or target")
     if screening.get("svr_scope") == "general" and screening.get("svr_targets"):
-        raise ConfigError("Use either general SVR scope or a target allowlist")
+        raise ConfigError("screening.svr_scope: general requires omitting screening.svr_targets or setting it to []")
     boltz = protocol.get("boltz", {})
     if boltz.get("msa_mode", "auto") not in {"auto", "local", "empty"}:
         raise ConfigError("boltz.msa_mode must be auto, local, or empty")

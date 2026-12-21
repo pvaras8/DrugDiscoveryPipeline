@@ -539,3 +539,90 @@ def test_boltz_runtime_pin_reaches_screening_and_direct_launchers(tmp_path):
         assert spec.env == pin
         assert spec.argv[spec.argv.index("--boltz-conda-env") + 1] == "boltz2_updated"
     assert "--logical-gpu-ids" in direct.argv
+
+
+@pytest.mark.parametrize(("target_id", "protocol_name"), [
+    ("4ah6", "spacelight_rescreen.yaml"),
+    ("6pcf", "spacelight_rescreen.yaml"),
+    ("8ppr", "spacelight_rescreen.yaml"),
+    ("future_protein", "reference.yaml"),
+])
+def test_global_svr_preflight_uses_shared_model(fake_screening, target_id, protocol_name, capsys, monkeypatch):
+    root, target, protocol, tools, _ = fake_screening
+    target["id"] = target_id
+    shared = yaml.safe_load((ROOT / "configs/protocols" / protocol_name).read_text())
+    assert shared["screening"]["svr_scope"] == "general"
+    assert not shared["screening"].get("svr_targets")
+    protocol["screening"]["svr_scope"] = shared["screening"]["svr_scope"]
+    native = {"run_vina": True, "exhaustiveness": 8, "n_poses": 5, "boltz_vina_quantile": 0.25,
+              "affinity": {"enabled": True, "model": "svr_fp_pose", "project_dir": str(root),
+                           "script": "predict.py", "svr_model": "global.joblib", "svr_meta": "global.json",
+                           "selection": "min", "fallback_to_vina": False}}
+    for filename in ("predict.py", "global.joblib", "global.json"):
+        (root / filename).touch()
+    (root / "vina.json").write_text(json.dumps(native))
+    config = load_v2(experiment(root, ["rescreen"], tools, target=target, protocol=protocol,
+                                inputs={"commercial_pool_csv": "molecules.csv"}))
+    effective, dependencies = vina_settings(config, plan(config)[0])
+    expected = json.loads(json.dumps(native))
+    expected["affinity"].update(script=str(root / "predict.py"), svr_model=str(root / "global.joblib"),
+                                svr_meta=str(root / "global.json"))
+    assert effective == expected  # No changes to native settings or selection parameters.
+    assert root / "global.joblib" in dependencies and root / "global.json" in dependencies
+    # The fixture has CLI doubles instead of importable scientific packages.
+    monkeypatch.setattr("pipeline.workflow_v2.check_imports", lambda *args, **kwargs: None)
+    execute(config, dry_run=False, preflight=True, resume=False)
+    output = capsys.readouterr().out
+    assert f"[svr] scope=general target={target_id}" in output
+    assert "preflight_ok" in output
+    assert not config.root.exists()
+
+
+@pytest.mark.parametrize("scope", ["general", "target"])
+def test_target_specific_svr_overrides_global_and_requires_verified_poses(tmp_path, scope):
+    native = {"affinity": {"enabled": True, "model": "svr_fp_pose", "project_dir": str(tmp_path),
+                           "script": "predict.py", "svr_model": "global.joblib", "svr_meta": "global.json"}}
+    (tmp_path / "vina.json").write_text(json.dumps(native))
+    for filename in ("predict.py", "global.joblib", "global.json", "specific.joblib", "specific.json"):
+        (tmp_path / filename).touch()
+    target = {"id": "future_specific", "svr": {"svr_model": "specific.joblib", "svr_meta": "specific.json"}}
+    protocol = {"screening": {"vina_config": "vina.json", "svr_scope": scope}}
+    conf = experiment(tmp_path, ["svr"], {}, target=target, protocol=protocol,
+                      inputs={"vina_results_csv": "poses.csv", "poses_target": "future_specific"})
+    config = load_v2(conf)
+    effective, dependencies = vina_settings(config, plan(config)[0])
+    assert effective["affinity"]["svr_model"] == str(tmp_path / "specific.joblib")
+    assert effective["affinity"]["svr_meta"] == str(tmp_path / "specific.json")
+    assert tmp_path / "global.joblib" not in dependencies
+    config.experiment["inputs"]["poses_target"] = "another_protein"
+    with pytest.raises(ConfigError, match="Set inputs.poses_target to future_specific"):
+        vina_settings(config, plan(config)[0])
+    config.experiment["inputs"]["poses_target"] = "future_specific"
+    del config.target["svr"]["svr_meta"]
+    with pytest.raises(ConfigError, match="target.svr requires svr_meta"):
+        vina_settings(config, plan(config)[0])
+
+
+def test_legacy_svr_allowlist_and_general_scope_validation(tmp_path):
+    native = {"affinity": {"enabled": True, "model": "svr_fp_pose", "project_dir": str(tmp_path),
+                           "script": "predict.py", "svr_model": "global.joblib", "svr_meta": "global.json"}}
+    (tmp_path / "vina.json").write_text(json.dumps(native))
+    for filename in ("predict.py", "global.joblib", "global.json"):
+        (tmp_path / filename).touch()
+    screening = {"vina_config": "vina.json", "svr_targets": ["registered"]}
+    path = experiment(tmp_path, ["svr"], {}, target={"id": "registered"}, protocol={"screening": screening},
+                      inputs={"vina_results_csv": "poses.csv", "poses_target": "registered"})
+    config = load_v2(path)
+    effective, _ = vina_settings(config, plan(config)[0])
+    assert effective["affinity"]["svr_model"] == str(tmp_path / "global.joblib")
+    config.experiment["inputs"]["poses_target"] = "other"
+    with pytest.raises(ConfigError, match="Set inputs.poses_target to registered"):
+        vina_settings(config, plan(config)[0])
+    screening["svr_scope"] = "general"
+    dump(tmp_path / "protocol.yaml", {"screening": screening})
+    with pytest.raises(ConfigError, match="general requires omitting screening.svr_targets"):
+        load_v2(path)
+    screening["svr_targets"] = []
+    dump(tmp_path / "protocol.yaml", {"screening": screening})
+    config = load_v2(path)
+    vina_settings(config, plan(config)[0])
