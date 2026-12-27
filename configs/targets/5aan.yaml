@@ -15,8 +15,7 @@ boltz:
 pockliggpt:
   compatible_target: ncs1_5aan
   pocket_str_path: ../../../PockLigGPT_official/conditioning/pocket_str_ncs1_h10_leu89.txt
-  pocket_emb_path: ../../input_csvs/5aan_pocket_embedding.npy
+  pocket_emb_path: ../../../PockLigGPT_official/conditioning/5AAN_Leu89_H10_prott5_embeddings.npy
   base_checkpoint: ../../../PockLigGPT_official/checkpoints/ckpt_zink_chembl_cross_sequence_add.pt
-  # Provision these artifacts locally for generation.
-  reward_metadata: ../../input_csvs/5aan_checkpoint_rewards.csv
-  checkpoint_dir: null
+  reward_metadata: ../../../PockLigGPT_official/experiments/rl/5AAN_receptor_prepared/20261203_094747_421979/checkpoint_rewards_verified.csv
+  checkpoint_dir: ../../../PockLigGPT_official/experiments/rl/5AAN_receptor_prepared/20261203_094747_421979/checkpoints

@@ -1,0 +1,13 @@
+id: 4ah6
+chain: A
+
+receptor_pdbqt: ../../../drug-repurposing/pdbs/4AH6_receptor_prepared.pdbqt
+receptor_pdb: null
+
+pocket:
+  center: [17.52153806290905, 16.46519307167401, 74.50394195781394]
+  size: [20, 20, 20]
+
+boltz:
+  template: null
+  msa_path: null

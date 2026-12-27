@@ -1,0 +1,12 @@
+schema_version: 2
+run_id: 4ah6_spacelight_rescreen
+output_root: ../../runs/unified
+
+infrastructure: ../infrastructure/lovelace.local.yaml
+target: ../targets/4ah6.yaml
+protocol: ../protocols/spacelight_rescreen.yaml
+
+steps: [rescreen]
+
+inputs:
+  commercial_pool_csv: ../../input_csvs/4ah6_reevaluacion.csv

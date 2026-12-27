@@ -1,8 +1,8 @@
 schema_version: 2
-run_id: 5aan_generate
+run_id: 5aan_generate_3
 output_root: ../../runs/unified
 
-infrastructure: ../infrastructure/local.yaml
+infrastructure: ../infrastructure/lovelace.local.yaml
 target: ../targets/5aan.yaml
 protocol: ../protocols/5aan.yaml
 

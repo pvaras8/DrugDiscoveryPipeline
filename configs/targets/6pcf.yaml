@@ -1,0 +1,13 @@
+id: 6pcf
+chain: A
+
+receptor_pdbqt: ../../../drug-repurposing/pdbs/6PCF_receptor_prepared.pdbqt
+receptor_pdb: null
+
+pocket:
+  center: [-10.419405803586793, 21.4501719992427, 7.01663]
+  size: [20, 20, 20]
+
+boltz:
+  template: null
+  msa_path: null

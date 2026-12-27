@@ -1,0 +1,9 @@
+id: bace1_5tol
+chain: A
+
+receptor_pdb: null
+receptor_pdbqt: ../../../drug-repurposing/pdbs/5tol_receptor_prepared.pdbqt
+
+pocket:
+  center: [-26.26, 51.32, 21.93]
+  size: [20, 20, 20]

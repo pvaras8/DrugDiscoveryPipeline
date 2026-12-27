@@ -1,0 +1,13 @@
+id: 8ppr
+chain: A
+
+receptor_pdbqt: ../../../drug-repurposing/pdbs/8PPR_receptor_prepared.pdbqt
+receptor_pdb: null
+
+pocket:
+  center: [234.03756720126717, 234.43698088473084, 323.2507926640927]
+  size: [20, 20, 20]
+
+boltz:
+  template: null
+  msa_path: null

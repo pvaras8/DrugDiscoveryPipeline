@@ -1,0 +1,12 @@
+schema_version: 2
+run_id: 6pcf_spacelight_rescreen
+output_root: ../../runs/unified
+
+infrastructure: ../infrastructure/lovelace.local.yaml
+target: ../targets/6pcf.yaml
+protocol: ../protocols/spacelight_rescreen.yaml
+
+steps: [rescreen]
+
+inputs:
+  commercial_pool_csv: ../../input_csvs/6pcf_reevaluacion.csv

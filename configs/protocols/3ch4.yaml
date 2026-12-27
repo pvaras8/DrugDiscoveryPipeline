@@ -1,0 +1,10 @@
+generation:
+  inference_config: ../../../PockLigGPT_official/config/inference/sequence_add.yaml
+  seed: 42
+  strict_checkpoint_integrity: false
+  checkpoint_selection:
+    strategy: best_per_window
+    num_checkpoints: 5
+  allocation:
+    strategy: reward_weighted
+    reward_exponent: 2.0

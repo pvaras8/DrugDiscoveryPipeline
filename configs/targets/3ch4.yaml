@@ -1,0 +1,21 @@
+id: 3ch4
+chain: A
+
+receptor_pdb: null
+receptor_pdbqt: ../../../drug-repurposing/pdbs/3CH4_receptor_prepared.pdbqt
+
+pocket:
+  center: [9.60, 6.17, 8.82]
+  size: [20, 20, 20]
+
+boltz:
+  template: null
+  msa_path: null
+
+pockliggpt:
+  compatible_target: 3ch4
+  pocket_str_path: ../../../PockLigGPT_official/conditioning/3CH4_pocket_sequence_3l.txt
+  pocket_emb_path: ../../../PockLigGPT_official/conditioning/3CH4_prott5_embeddings.npy
+  base_checkpoint: ../../../PockLigGPT_official/checkpoints/ckpt_zink_chembl_cross_sequence_add.pt
+  reward_metadata: ../../../PockLigGPT_official/experiments/rl/3CH4_receptor_prepared/20261217_103411_135329/checkpoint_rewards_verified.csv
+  checkpoint_dir: ../../../PockLigGPT_official/experiments/rl/3CH4_receptor_prepared/20261217_103411_135329/checkpoints
